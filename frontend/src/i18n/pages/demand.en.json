@@ -1,0 +1,63 @@
+{
+  "demandPage": {
+    "eyebrow": "Market",
+    "title": "Know a card's profit before you run it",
+    "subtitle": "GPU demand and what Salad and Clore pay.",
+    "model": "Card",
+    "ours": "Your cards",
+    "others": "Other cards",
+    "no_match": "No card by that name.",
+    "no_models": "Salad's list has not been read yet. The panel reads it every hour.",
+    "per_hour": "an hour",
+    "kpi": {
+      "avg": "Salad average",
+      "top25": "Salad top 25%",
+      "demand": "Demand now",
+      "clore": "Clore rental",
+      "no_clore": "No price today",
+      "not_read": "Could not be read",
+      "details": "Platform prices in detail"
+    },
+    "tier": {
+      "high": "High",
+      "mid": "Medium",
+      "low": "Low"
+    },
+    "chart": {
+      "eyebrow": "Salad",
+      "title": "Demand and earning chance",
+      "range": "Period",
+      "r24h": "24 hours",
+      "r7d": "7 days",
+      "r30d": "30 days",
+      "r180d": "6 months",
+      "r365d": "Year",
+      "demand": "Demand",
+      "high": "High demand",
+      "mid": "Medium demand",
+      "low": "Low demand",
+      "avg": "Average an hour",
+      "top25": "Top 25%",
+      "tip_demand": "Demand: {{pct}} · {{tier}}",
+      "short": "The record starts at the first reading the panel kept.",
+      "empty": "No readings kept for this period.",
+      "aria": "Demand and earnings an hour for {{name}}, readings: {{count}}"
+    },
+    "best": {
+      "title": "Best option for this card",
+      "hint": "Estimate",
+      "option": "After electricity",
+      "day": "A day",
+      "month": "30 days",
+      "salad": "Salad",
+      "clore": "Clore",
+      "best": "Best now",
+      "after_fee": "after Clore's {{percent}} fee",
+      "before_fee": "before Clore's fee",
+      "before": "before: {{amount}}",
+      "power": "Electricity {{amount}} a day: {{watts}} W × {{price}}",
+      "no_power": "This card's power or the electricity price isn't known, so the net isn't either.",
+      "all_lose": "Every option loses after electricity."
+    }
+  }
+}

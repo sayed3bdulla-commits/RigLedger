@@ -1,0 +1,21 @@
+[Unit]
+Description=GPU platform hourly sync
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=gpupanel
+WorkingDirectory=/opt/gpu-platform/backend
+EnvironmentFile=/etc/gpu-platform/env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Environment=LOCAL_AGENT_TOKEN_FILE=/var/lib/gpu-platform/agent.token
+StateDirectory=gpu-platform
+ExecStart=/opt/gpu-platform/venv/bin/python -m app.worker
+Nice=10
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+TimeoutStartSec=20min

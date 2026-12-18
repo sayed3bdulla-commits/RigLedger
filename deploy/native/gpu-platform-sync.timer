@@ -1,0 +1,11 @@
+[Unit]
+Description=GPU platform sync every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+# Runs at the next boot if the machine was off at that time.
+Persistent=true
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

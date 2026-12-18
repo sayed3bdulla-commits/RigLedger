@@ -1,0 +1,56 @@
+/* «السوق والطلب» (/market). The shared look (panels, KPI cards, range, legend, tables) is the UI kit's
+   in styles.css; this file only lays the page out and draws its own pieces. */
+.dm { display: flex; flex-direction: column; gap: 18px; min-inline-size: 0; }
+.dm .gp-page-head { margin-block-end: 0; }
+.dm-model { inline-size: min(280px, 78vw); }
+.dm-empty { margin: 0; padding: 28px 0; text-align: center; font-size: 0.875rem; color: var(--gp-muted); }
+
+/* The chart beside the best option on a wide screen, one above the other on a phone. */
+.dm-row { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 1080px) { .dm-row { grid-template-columns: minmax(0, 1fr); } }
+
+.dm-chart { block-size: 260px; min-inline-size: 0; }
+.dm-legend { margin-block-end: 10px; }
+.dm-line { display: inline-block; inline-size: 16px; border-block-start: 2px solid; }
+.dm-line-dash { border-block-start-style: dashed; }
+.dm-note { margin: 8px 0 0; }
+.dm-tip {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--gp-line);
+  border-radius: 10px;
+  background: var(--gp-surface);
+  color: var(--gp-ink-2);
+  font-size: 0.75rem;
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 35%);
+}
+.dm-tip-head { font-weight: 600; color: var(--gp-ink); }
+.dm-tip b { color: var(--gp-ink); font-weight: 600; }
+
+/* «أفضل خيار لهذا الكرت»: estimates, so the top edge is hatched like an estimated KPI card's. */
+.dm-best { position: relative; overflow: hidden; }
+.dm-best::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: 2px;
+  background: repeating-linear-gradient(90deg, var(--gp-edge-green) 0 6px, transparent 6px 10px);
+}
+.dm-best-table td { vertical-align: top; }
+.dm-best-table th:first-child, .dm-best-table td:first-child { padding-inline-start: 0; }
+.dm-best-table b, .dm-best-table small { display: block; }
+.dm-best-table b { font-size: 1rem; font-weight: 700; text-align: start; }
+.dm-best-table b { inline-size: fit-content; }
+.dm-best-table small { font-size: 0.72rem; color: var(--gp-muted); }
+.dm-best-table tr[data-best] b { color: var(--gp-good); }
+.dm-best-table b[data-negative] { color: var(--gp-bad); }
+.dm-best-name { display: block; font-weight: 600; }
+.dm-best-badge { margin-block-start: 4px; }
+.dm-best-table td:first-child small { margin-block-start: 2px; }
+.dm-loss { margin: 8px 0 0; font-size: 0.8125rem; font-weight: 600; color: var(--gp-bad); }
+.dm-power { margin: 10px 0 0; }
+
+/* The way from the Clore figure to the card's own rental page. */
+.dm-details { display: inline-block; margin-block-start: 6px; }

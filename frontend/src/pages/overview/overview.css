@@ -1,0 +1,262 @@
+/* «نظرة عامة» (pages/overview). Desktop first; the hero and the strip fit a 1366×768 laptop's first
+   screen. Colours come from the tokens in styles.css only. This file loads before styles.css (App is
+   imported before Providers), so a rule that changes a kit class names it too (.gp-kpis.ov-hero). */
+.ov { display: flex; flex-direction: column; gap: 16px; min-inline-size: 0; }
+.ov .gp-page-head { margin-block-end: 2px; }
+.ov-alert { margin: 0; }
+.ov-loss { color: var(--gp-bad); }
+.ov-good { color: var(--gp-good); }
+.ov-empty { margin: 0; padding-block: 8px; }
+.ov-unit { margin-inline-start: 2px; font-size: 0.6em; font-weight: 500; color: var(--gp-muted); }
+
+/* Hero: three large cards in one row. */
+.gp-kpis.ov-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ov-hero .gp-kpi-body { display: flex; flex-direction: column; gap: 6px; margin-block-start: 4px; }
+.ov-mine { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--gp-ink); }
+.ov-since { margin: 0; font-size: 0.78rem; color: var(--gp-muted); }
+.ov-meter { block-size: 8px; border-radius: 999px; background: var(--gp-grid); overflow: hidden; }
+.ov-meter > span { display: block; block-size: 100%; border-radius: 999px; background: var(--gp-violet); }
+.ov-meter-text { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; font-size: 0.78rem; color: var(--gp-ink-2); }
+.ov-meter-text b { font-weight: 600; color: var(--gp-ink); }
+.ov-meter-text b.ov-good { color: var(--gp-good); }
+
+/* The strip of four: income now, the last day and week, the machines. */
+.gp-kpis.ov-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+/* Pulse | machine health. */
+.ov-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.ov-pulse .gp-legend { margin-block-end: 6px; }
+.ov-pulse .gp-swatch[data-line] { block-size: 3px; border-radius: 2px; }
+.ov-pulse-chart { block-size: 200px; inline-size: 100%; }
+.ov-pulse-totals { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 10px 0 0; }
+.ov-pulse-totals > div { display: flex; align-items: baseline; gap: 6px; }
+.ov-pulse-totals dt { font-size: 0.78rem; color: var(--gp-muted); }
+.ov-pulse-totals dd { margin: 0; font-weight: 600; color: var(--gp-ink); }
+.ov-pulse-totals dd.ov-loss { color: var(--gp-bad); }
+.ov-balance { display: inline-flex; align-items: baseline; gap: 8px; }
+.ov-balance b { font-family: var(--gp-font-display); font-size: 1.125rem; color: var(--gp-ink); }
+.ov-tip {
+  min-inline-size: 170px;
+  padding: 8px 10px;
+  border: 1px solid var(--gp-line);
+  border-radius: 10px;
+  background: var(--gp-raise);
+  box-shadow: var(--gp-shadow);
+  font-size: 0.8125rem;
+}
+.ov-tip-head { margin-block-end: 4px; color: var(--gp-ink-2); }
+.ov-tip ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ov-tip li { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 8px; }
+.ov-tip li span:nth-child(2) { color: var(--gp-ink-2); }
+.ov-tip b { color: var(--gp-ink); }
+.ov-tip b[data-negative] { color: var(--gp-bad); }
+.ov-tip-key { inline-size: 10px; block-size: 10px; border-radius: 3px; }
+.ov-tip-key[data-line] { block-size: 3px; border-radius: 2px; }
+
+.ov-fleet-list { display: grid; margin: 0; padding: 0; list-style: none; max-block-size: 268px; overflow: auto; }
+.ov-fleet-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(4.5rem, auto);
+  align-items: center;
+  gap: 10px;
+  padding-block: 8px;
+  border-block-end: 1px solid var(--gp-line);
+}
+.ov-fleet-list li:last-child { border-block-end: 0; }
+.ov-fleet-name { display: flex; flex-direction: column; min-inline-size: 0; }
+.ov-fleet-name b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; color: var(--gp-ink); }
+.ov-fleet-name small { font-size: 0.75rem; color: var(--gp-muted); }
+.ov-fleet-list li[data-state="stopped"] .ov-fleet-name small { color: var(--gp-bad); }
+.ov-fleet-rate { font-weight: 600; text-align: end; color: var(--gp-ink); }
+
+/* Partners: one table, money columns aligned on the end with tabular digits, the partner on the
+   start; the net and what is owed carry the weight; the electricity still to pay and what belongs to
+   no partner sit as quiet lines over the total, which has a band of its own. */
+.ov-partners .gp-panel-actions { gap: 8px 10px; }
+.ov-partners .mantine-TableScrollContainer-scrollContainer { border: 0; border-radius: 0; background: transparent; }
+.ov-table { --ov-pad: 12px; border-collapse: separate; border-spacing: 0; }
+.ov-table th, .ov-table td { padding-inline: var(--ov-pad); text-align: end; }
+.ov-table th:first-child, .ov-table td:first-child { padding-inline-start: 4px; }
+.ov-table th:last-child, .ov-table td:last-child { padding-inline-end: 4px; }
+.ov-table .ov-c-name, .ov-table .ov-c-open { text-align: start; }
+.ov-table thead th {
+  padding-block: 8px;
+  border-block-end: 1px solid var(--gp-line);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--gp-muted);
+}
+.ov-table tbody td { border-block-end: 1px solid var(--gp-line); color: var(--gp-ink-2); }
+.ov-table tbody tr:hover td { background: color-mix(in srgb, var(--gp-raise) 70%, transparent); }
+.ov-table tbody .ov-c-name { font-weight: 600; color: var(--gp-ink); }
+.ov-table .ov-c-net { font-weight: 600; color: var(--gp-ink); }
+.ov-table .ov-c-owed { font-weight: 700; color: var(--gp-ink); }
+.ov-table .ov-c-owed .gp-num:not(.ov-loss) { color: var(--gp-accent); }
+.ov-table .ov-c-net .ov-loss, .ov-table .ov-c-owed .ov-loss { color: var(--gp-bad); }
+.ov-table[data-stale] tbody, .ov-table[data-stale] tfoot { opacity: 0.6; }
+.ov-table.ov-table tfoot td { border-block-start: 0; }
+.ov-table tfoot .ov-power-row td { padding-block: 7px; font-size: 0.8125rem; font-weight: 500; color: var(--gp-muted); border-block-end: 1px dashed var(--gp-line); }
+.ov-table tfoot .ov-power-row .gp-num { color: var(--gp-ink-2); }
+.ov-table tfoot .ov-total-row td {
+  padding-block: 11px;
+  background: var(--gp-raise);
+  font-weight: 700;
+  color: var(--gp-ink);
+}
+.ov-table tfoot .ov-total-row td:first-child { border-start-start-radius: 10px; border-end-start-radius: 10px; }
+.ov-table tfoot .ov-total-row td:last-child { border-start-end-radius: 10px; border-end-end-radius: 10px; }
+.ov-power-due { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.ov-open { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ov-open li { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ov-open-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--gp-warn-soft);
+  color: var(--gp-warn-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.ov-table tfoot .ov-side-row td { border-block-end-style: solid; }
+.ov-adjust { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 10px 0 0; font-size: 0.8125rem; color: var(--gp-ink-2); }
+.ov-note { margin: 10px 0 0; }
+
+/* «رأس المال»: the total, one strip of the partners' shares, the projects. */
+.ov-capital-body { display: flex; flex-direction: column; gap: 14px; }
+.ov-capital-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.ov-capital-total b { font-family: var(--gp-font-display); font-size: 1.75rem; font-weight: 700; line-height: 1.2; color: var(--gp-ink); }
+.ov-shares { display: flex; flex-direction: column; gap: 8px; }
+.ov-shares-strip { display: flex; gap: 2px; block-size: 14px; border-radius: 999px; overflow: hidden; background: var(--gp-grid); }
+.ov-shares-strip > span { flex-basis: 0; min-inline-size: 4px; background: var(--part); }
+.ov-shares-list { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; }
+.ov-shares-list li { display: inline-flex; align-items: center; gap: 7px; }
+.ov-shares-list b { color: var(--gp-ink); }
+.ov-projects { display: grid; margin: 0; padding: 0; list-style: none; }
+.ov-projects li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) auto 3.5rem minmax(3rem, 1fr) 28px;
+  align-items: center;
+  gap: 12px;
+  padding-block: 8px;
+  border-block-end: 1px solid var(--gp-line);
+}
+.ov-projects li:last-child { border-block-end: 0; }
+.ov-project-name { overflow-wrap: anywhere; font-weight: 600; color: var(--gp-ink); }
+.ov-project-bar { block-size: 6px; border-radius: 999px; background: var(--gp-grid); overflow: hidden; }
+.ov-project-bar i { display: block; block-size: 100%; border-radius: 999px; background: var(--gp-accent); }
+.ov-projects li[data-deleted] .ov-project-name, .ov-projects li[data-deleted] .gp-num { color: var(--gp-muted); }
+.ov-deleted-tag { margin-inline-start: 6px; font-size: 0.75rem; font-weight: 600; color: var(--gp-bad); }
+.ov-capital-links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.ov-warn-line { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--gp-warn-soft); color: var(--gp-warn-text); font-size: 0.85rem; }
+.gp-panel.ov-missing { border-inline-start: 3px solid var(--gp-warn); }
+.ov-missing-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; }
+.ov-missing-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+
+/* The project window: one line per partner (name · amount · its percent · remove). */
+.ov-form-lines, .ov-form-machines { display: flex; flex-direction: column; gap: 8px; }
+.ov-form-line { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 3.25rem 28px; align-items: center; gap: 8px; }
+.ov-form-name { overflow-wrap: anywhere; font-size: 0.875rem; font-weight: 500; }
+.ov-form-share { font-size: 0.8rem; color: var(--gp-muted); text-align: end; }
+
+/* Projections: a heading and four small cards, no panel around them. */
+.ov-projections { display: flex; flex-direction: column; gap: 10px; }
+.ov-section-head { padding-inline: 2px; }
+.ov-projections .gp-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+/* «سجل الأشهر» (the old dues page in a window): each month a card, its name, due date and totals in
+   a raised head band, then one aligned line per partner (who · what it is made of · the amount ·
+   the actions); the running month is marked by the accent on its start edge. Lines stack on phones. */
+.ov-dues { display: flex; flex-direction: column; gap: 14px; min-inline-size: 0; }
+.ov-dues-top {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  padding-block-end: 12px; border-block-end: 1px solid var(--gp-line);
+}
+.ov-dues-top .gp-hint b { margin-inline-start: 4px; font-family: var(--gp-font-display); font-size: 1.05rem; color: var(--gp-ink); }
+.ov-dues-only { margin: 0; font-size: 0.875rem; }
+.ov-dues-month {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--gp-line);
+  border-radius: var(--gp-radius);
+  background: var(--gp-surface);
+  overflow: hidden;
+  min-inline-size: 0;
+}
+.ov-dues-month[data-running] { box-shadow: inset 3px 0 0 var(--gp-accent); }
+:root[dir="rtl"] .ov-dues-month[data-running] { box-shadow: inset -3px 0 0 var(--gp-accent); }
+.ov-dues-month-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  padding: 11px 16px;
+  background: var(--gp-raise);
+  border-block-end: 1px solid var(--gp-line);
+}
+.ov-dues-month-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-inline-size: 0; }
+.ov-dues-month-name h3 { margin: 0; font-family: var(--gp-font-display); font-size: 1rem; font-weight: 600; color: var(--gp-ink); }
+.ov-dues-month-totals { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 0.8125rem; }
+.ov-dues-month-totals > b { font-family: var(--gp-font-display); font-size: 1.15rem; color: var(--gp-ink); }
+.ov-dues-month > .gp-hint { margin: 0; padding: 10px 16px 0; }
+.ov-dues-first { margin: 0; }
+.ov-dues-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px;
+  font-size: 0.78rem; font-weight: 600; background: var(--gp-brand-soft); color: var(--gp-accent);
+}
+.ov-dues-chip[data-tone="soon"], .ov-dues-chip[data-tone="warn"] { background: var(--gp-warn-soft); color: var(--gp-warn-text); }
+.ov-dues-chip[data-tone="good"] { background: var(--gp-good-soft); color: var(--gp-good); }
+.ov-dues-lines { display: flex; flex-direction: column; margin: 0; padding: 0 16px; list-style: none; }
+.ov-dues-power { border-block-start: 1px dashed var(--gp-line); background: color-mix(in srgb, var(--gp-raise) 45%, transparent); }
+.ov-dues-line {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) minmax(0, 2.2fr) minmax(7.5rem, auto) minmax(11rem, auto);
+  align-items: center;
+  gap: 4px 16px;
+  padding-block: 11px;
+  border-block-end: 1px solid var(--gp-line);
+  min-inline-size: 0;
+}
+.ov-dues-line:last-child { border-block-end: 0; }
+.ov-dues-line[data-status="paid"] .ov-dues-who, .ov-dues-line[data-status="settled"] .ov-dues-who,
+.ov-dues-line[data-status="paid"] .ov-dues-parts, .ov-dues-line[data-status="settled"] .ov-dues-parts { color: var(--gp-muted); }
+.ov-dues-who { font-weight: 600; color: var(--gp-ink); overflow-wrap: anywhere; }
+.ov-dues-parts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 0.8125rem; color: var(--gp-muted); min-inline-size: 0; }
+.ov-dues-parts .gp-num { color: var(--gp-ink-2); }
+.ov-dues-pay { display: inline-flex; flex-direction: column; color: var(--gp-good); }
+.ov-dues-reason { font-size: 0.78rem; color: var(--gp-muted); }
+.ov-dues-due { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; line-height: 1.25; font-size: 0.75rem; }
+.ov-dues-due b { font-family: var(--gp-font-display); font-size: 1.1rem; color: var(--gp-ink); }
+.ov-dues-due b.ov-loss { color: var(--gp-bad); }
+.ov-dues-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.ov-dues-done { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--gp-good); }
+.ov-dues-loss { font-size: 0.8rem; font-weight: 600; color: var(--gp-bad); }
+
+/* Archive / delete windows: what will happen, one short point a line. */
+.ov-consequences { display: grid; gap: 6px; margin: 0; padding-inline-start: 18px; font-size: 0.875rem; color: var(--gp-ink-2); }
+.ov-consequences li::marker { color: var(--gp-muted); }
+.ov-archived { display: grid; margin: 0; padding: 0; list-style: none; }
+.ov-archived li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px;
+  padding-block: 10px; border-block-end: 1px solid var(--gp-line);
+}
+.ov-archived li:last-child { border-block-end: 0; }
+.ov-archived-name { display: flex; flex-direction: column; min-inline-size: 0; }
+.ov-archived-name b { overflow-wrap: anywhere; color: var(--gp-ink); }
+.ov-archived-cards { font-size: 0.78rem; color: var(--gp-ink-2); }
+
+@media (max-width: 1100px) {
+  .ov-row { grid-template-columns: minmax(0, 1fr); }
+  .gp-kpis.ov-strip, .ov-projections .gp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .gp-kpis.ov-hero { grid-template-columns: minmax(0, 1fr); }
+  .ov-dues-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .ov-dues-month-head, .ov-dues-lines { padding-inline: 12px; }
+  .ov-dues-parts { grid-column: 1 / -1; grid-row: 2; }
+  .ov-dues-state { grid-column: 1 / -1; justify-content: flex-start; }
+}
+@media (max-width: 420px) {
+  .gp-kpis.ov-strip, .ov-projections .gp-kpis { grid-template-columns: minmax(0, 1fr); }
+  .ov-projects li { grid-template-columns: minmax(0, 1fr) auto 28px; }
+  .ov-projects li > :nth-child(3), .ov-project-bar { display: none; }
+}

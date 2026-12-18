@@ -1,0 +1,116 @@
+/* «إضافة جهاز» and «رمز جديد» (AddMachine.tsx): numbered steps on the panel's surfaces, the command
+   in a monospace box with its copy button, and the machine's arrival as a status line. */
+.am { background: var(--gp-surface); }
+.am .mantine-Modal-header { background: var(--gp-surface); border-block-end: 1px solid var(--gp-line); }
+.am .mantine-Modal-body { padding-block-start: 18px; }
+.am-title { font-family: var(--gp-font-display); font-size: 1.15rem; font-weight: 700; color: var(--gp-ink); }
+
+.am-form { display: flex; flex-direction: column; gap: 12px; }
+.am-warn { margin-block-end: 16px; }
+.am-note { margin-block-start: 14px; padding-inline-start: 44px; }
+
+/* Steps 1-2-3: a round mark on a thin rail, the step's title, then what it holds. */
+.am-steps { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; }
+.am-step { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr); column-gap: 14px; padding-block-end: 20px; }
+.am-step:last-child { padding-block-end: 0; }
+.am-step::before {
+  content: "";
+  position: absolute;
+  inset-block: 32px 4px;
+  inset-inline-start: 14px;
+  inline-size: 2px;
+  border-radius: 1px;
+  background: var(--gp-line);
+}
+.am-step:last-child::before { display: none; }
+.am-step[data-state="done"]::before { background: var(--gp-good); }
+.am-step-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 30px;
+  block-size: 30px;
+  border: 2px solid var(--gp-line);
+  border-radius: 50%;
+  background: var(--gp-raise);
+  color: var(--gp-muted);
+  font-family: var(--gp-font-display);
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.am-step[data-state="current"] .am-step-mark { border-color: var(--gp-brand); background: var(--gp-brand-soft); color: var(--gp-brand); }
+.am-step[data-state="done"] .am-step-mark { border-color: var(--gp-good); background: var(--gp-good); color: var(--gp-surface); }
+.am-step-body { display: flex; flex-direction: column; gap: 10px; min-inline-size: 0; padding-block-start: 4px; }
+.am-step-title { margin: 0; font-family: var(--gp-font-display); font-size: 0.95rem; font-weight: 600; line-height: 1.4; color: var(--gp-ink); }
+.am-step[data-state="todo"] .am-step-title { color: var(--gp-muted); }
+
+.am-code-line { align-items: center; }
+.am-code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.95rem; letter-spacing: 0.06em; text-transform: none; }
+
+/* The command: system switch, one line of help, then the box. */
+.am-command { display: flex; flex-direction: column; gap: 10px; min-inline-size: 0; }
+.am-os { align-self: flex-start; }
+.am-copy { display: flex; flex-direction: column; gap: 4px; min-inline-size: 0; }
+.am-copy-box {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid var(--gp-line);
+  border-radius: 10px;
+  background: var(--gp-raise);
+  direction: ltr;
+}
+.am-copy-value {
+  flex: 1;
+  min-inline-size: 0;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--gp-ink);
+  text-align: left;
+  white-space: pre;
+  overflow-x: auto;
+  user-select: all;
+}
+.am-copy-box[data-wrap] .am-copy-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+.am-copy-button { flex: none; }
+
+/* Waiting for the machine, or here with what it found. */
+.am-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--gp-line);
+  border-radius: 10px;
+  background: var(--gp-raise);
+}
+.am-status > .mantine-Loader-root { margin-block-start: 3px; }
+.am-status[data-state="connected"] { border-color: color-mix(in srgb, var(--gp-good) 35%, var(--gp-line)); background: var(--gp-good-soft); }
+.am-status-icon { flex: none; margin-block-start: 1px; color: var(--gp-good); }
+.am-cards { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.am-cards li {
+  padding: 2px 8px;
+  border: 1px solid var(--gp-line);
+  border-radius: 6px;
+  background: var(--gp-surface);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--gp-ink);
+}
+
+/* A quiet link-like action, beside a fact in the machine window. */
+.am-link { font-size: 0.8125rem; font-weight: 600; color: var(--gp-accent); }
+.am-link:hover { text-decoration: underline; }
+.am-link:focus-visible { outline: 2px solid var(--gp-accent); outline-offset: 2px; border-radius: 4px; }
+
+.am-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 600px) {
+  .am-note { padding-inline-start: 0; }
+  .am-copy-box { flex-direction: column; align-items: stretch; }
+  .am-copy-button { align-self: flex-end; }
+}

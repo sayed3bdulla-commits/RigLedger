@@ -1,0 +1,7 @@
+# Pool workers the installer ties to their machines. Copy this file to miners.list and fill it in
+# before running scripts/install-native.sh; without miners.list no worker is linked (they can also be
+# linked later on the panel). Repeating an install changes nothing.
+# Wallet addresses are public by design; nothing secret belongs in this file.
+# coin|address|worker|device (@rental = the machine with the Clore server)|watts, if no sensor agent|card model
+# Example (remove the leading "# " to use it):
+# <coin>|<your public address>|worker-1|miner-1|

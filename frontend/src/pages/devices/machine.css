@@ -1,0 +1,70 @@
+/* A machine's window (MachineDrawer.tsx), on the panel's navy surfaces: a summary strip of what it
+   does now, then each part on a raised surface of its own. The gauges and the rental card keep
+   their pieces from styles.css; only how they sit here changes. */
+.mw { background: var(--gp-surface); }
+.mw .mantine-Modal-header { background: var(--gp-surface); border-block-end: 1px solid var(--gp-line); }
+.mw-title { font-family: var(--gp-font-display); font-size: 1.2rem; font-weight: 700; color: var(--gp-ink); }
+.mw-body { display: flex; flex-direction: column; gap: 16px; padding-block-start: 16px; min-inline-size: 0; }
+
+/* What it does now, what it earns a day, its cards and when it was last read, in one band. */
+.mw-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 1px;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--gp-line);
+  border-radius: var(--gp-radius);
+  background: var(--gp-line);
+}
+.mw-fact { display: flex; flex-direction: column; gap: 6px; min-inline-size: 0; padding: 12px 16px; background: var(--gp-raise); }
+.mw-fact dt { font-size: 0.75rem; font-weight: 600; color: var(--gp-muted); }
+.mw-fact dd { margin: 0; min-inline-size: 0; color: var(--gp-ink); }
+.mw-fact[data-money] dd { font-family: var(--gp-font-display); font-size: 1.375rem; font-weight: 700; line-height: 1.2; color: var(--gp-good); }
+.mw-cards { font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; text-align: start; }
+.mw-small { font-size: 0.875rem; }
+
+/* A part: mining, readings. */
+.mw-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-inline-size: 0;
+  padding: 16px;
+  border: 1px solid var(--gp-line);
+  border-radius: var(--gp-radius);
+  background: var(--gp-surface);
+}
+.mw-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.mw-section-title { margin: 0; font-family: var(--gp-font-display); font-size: 1rem; font-weight: 600; color: var(--gp-ink); }
+.mw-empty { padding: 18px 0; text-align: center; }
+
+/* Each card a tile of its own rather than a rule between them. */
+.mw .gpu-gauge {
+  padding: 14px 16px;
+  border: 1px solid var(--gp-line);
+  border-block-start-color: var(--gp-line);
+  border-radius: 12px;
+  background: var(--gp-raise);
+}
+.mw .gauge-temp { font-size: 2.25rem; }
+.mw .thin-meter { background: var(--gp-line); }
+.mw .temp-scale { background: var(--gp-line); }
+.mw .temp-mark { border-color: var(--gp-raise); }
+
+/* Tables of the mining part: quiet headings, numbers aligned. */
+.mw .mantine-Table-th { font-size: 0.75rem; font-weight: 600; color: var(--gp-muted); white-space: nowrap; }
+.mw .mantine-Table-td { font-variant-numeric: tabular-nums; }
+.mw .mantine-Accordion-item { border-color: var(--gp-line); }
+
+/* The running rental keeps its card, on the window's surfaces. */
+.mw-rental .rental-card { border-color: var(--gp-line); border-radius: var(--gp-radius); background: var(--gp-raise); }
+.mw-rental h2 { font-family: var(--gp-font-display); font-size: 1rem; }
+
+@media (max-width: 600px) {
+  .mw-section { padding: 12px; }
+  .mw .gauge-temp { font-size: 1.875rem; }
+}
+
+/* The machine's one action (a new code / its address), at the window's top on the far side. */
+.mw-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block-end: -6px; }

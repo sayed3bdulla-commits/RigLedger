@@ -1,0 +1,8 @@
+[Unit]
+Description=Stop or resume this machine's idle mining as chosen on the panel
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/gpu-platform/bin/gpu-miner-control.sh
+TimeoutStartSec=60

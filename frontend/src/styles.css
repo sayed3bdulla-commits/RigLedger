@@ -1,0 +1,1783 @@
+/* Design tokens (light, then dark). Every surface, text and status colour comes from here; the
+   older names below them are kept as aliases so pages not yet restyled follow the palette.
+   Dark navy is the default look (the owner's reference screenshots, 2026-12-17). Contrast: muted
+   text is at least 4.5:1 on panels and on the page in both schemes (theme.test.tsx checks it). */
+:root {
+  --gp-bg: #f3f5fa;
+  --gp-surface: #ffffff;
+  --gp-raise: #f6f8fc;
+  --gp-line: #e2e6ef;
+  --gp-grid: #edf0f5;
+  --gp-ink: #141b2d;
+  --gp-ink-2: #46506a;
+  --gp-muted: #5f6880;
+  --gp-brand: #2f63d6;
+  --gp-brand-ink: #ffffff;
+  --gp-brand-soft: #e8effd;
+  /* Links, the active menu item's text, focus rings and the blue accent edge. */
+  --gp-accent: #2f63d6;
+  --gp-good: #0f7b55;
+  --gp-good-soft: #e3f5ec;
+  --gp-bad: #c9302c;
+  --gp-bad-soft: #fde9e8;
+  --gp-warn: #a86a00;
+  --gp-warn-soft: #fbf1de;
+  --gp-warn-text: #8a5700;
+  --gp-violet: #6d4fd8;
+  --gp-violet-soft: #efebfc;
+  --gp-hero-from: #2f63d6;
+  --gp-hero-to: #3b62cc;
+  /* The hero on a loss: white text stays above 4.5:1 on both ends. */
+  --gp-hero-loss-from: #b3261e;
+  --gp-hero-loss-to: #c9302c;
+  --gp-radius: 14px;
+  --gp-shadow: 0 1px 2px rgb(20 27 45 / 5%), 0 4px 14px -6px rgb(20 27 45 / 10%);
+  --gp-font-body: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --gp-font-display: "Readex Pro", "IBM Plex Sans Arabic", system-ui, sans-serif;
+
+  /* KPI top edges and machine states (components/ui: KpiCard, StatusDot). */
+  --gp-edge-blue: var(--gp-accent);
+  --gp-edge-green: var(--gp-good);
+  --gp-edge-violet: var(--gp-violet);
+  --gp-edge-amber: #d99a06;
+  --gp-edge-red: var(--gp-bad);
+  --gp-state-rented: #12a06b;
+  --gp-state-mining: #2f63d6;
+  --gp-state-salad: #7c5ce6;
+  --gp-state-idle: #d99a06;
+  --gp-state-stopped: #d23c37;
+
+  /* Chart series, fixed order by ascending asset id (see components/ui/series.ts). */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #6250d6;
+  --series-8: #e34948;
+  --series-other: #9aa1b1;
+
+  /* Older names, now aliases of the tokens. */
+  --paper: var(--gp-bg);
+  --surface: var(--gp-surface);
+  --soft: var(--gp-raise);
+  --ink: var(--gp-ink);
+  --muted: var(--gp-muted);
+  --rule: var(--gp-line);
+  --field: #cdd3e0;
+  --track: var(--gp-grid);
+  --accent: var(--gp-brand);
+  --accent-soft: #c9d8f8;
+  --accent-tint: var(--gp-brand-soft);
+  --good: var(--gp-good);
+  --good-soft: var(--gp-good-soft);
+  --good-tint: #f1f9f5;
+  --revenue: #0f7b55;
+  --energy: #a86a00;
+  --net: #2466b8;
+  --danger: var(--gp-bad);
+}
+
+:root[data-mantine-color-scheme="dark"] {
+  --gp-bg: #0b1120;
+  --gp-surface: #111a2e;
+  --gp-raise: #16213a;
+  --gp-line: #1e2a44;
+  --gp-grid: #1a2540;
+  --gp-ink: #e6ebf5;
+  --gp-ink-2: #c5cde0;
+  --gp-muted: #8b97b0;
+  --gp-brand: #3d6fe0;
+  --gp-brand-ink: #ffffff;
+  --gp-brand-soft: #1b2a4d;
+  --gp-accent: #6d9bff;
+  --gp-good: #34d399;
+  --gp-good-soft: #0f2e28;
+  --gp-bad: #f87171;
+  --gp-bad-soft: #3a1d24;
+  --gp-warn: #fbbf24;
+  --gp-warn-soft: #33291a;
+  --gp-warn-text: #fbbf24;
+  --gp-violet: #a78bfa;
+  --gp-violet-soft: #231d45;
+  --gp-hero-from: #2a52b8;
+  --gp-hero-to: #3b62cc;
+  --gp-hero-loss-from: #8f2630;
+  --gp-hero-loss-to: #a8323b;
+  --gp-shadow: none;
+
+  --gp-edge-amber: #fbbf24;
+  --gp-state-rented: #34d399;
+  --gp-state-mining: #6d9bff;
+  --gp-state-salad: #a78bfa;
+  --gp-state-idle: #fbbf24;
+  --gp-state-stopped: #f87171;
+
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #0ca30c;
+  --series-7: #9085e9;
+  --series-8: #e66767;
+  --series-other: #6b7389;
+
+  --field: #2a3756;
+  --accent-soft: #24365e;
+  --good-tint: #0f2620;
+  --revenue: #34d399;
+  --energy: #fbbf24;
+  --net: #6d9bff;
+}
+
+body {
+  background: var(--gp-bg);
+  color: var(--gp-ink);
+  /* Money columns line up: tabular, Western digits are set per number in format.ts. */
+  font-variant-numeric: tabular-nums;
+}
+
+/* The login page's brand motif: solid and hatched fills (figures no longer carry these marks). */
+.nature-actual {
+  background: currentColor;
+}
+.nature-estimate {
+  background: repeating-linear-gradient(
+    135deg,
+    currentColor 0 1.5px,
+    transparent 1.5px 5px
+  );
+}
+
+.brand-strip {
+  display: flex;
+  gap: 4px;
+  block-size: 6px;
+}
+.brand-strip > span {
+  flex: 1;
+  color: var(--ink);
+  border-radius: 1px;
+}
+
+.figure {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The project's money, the largest thing on the page. */
+.project-total {
+  font-family: var(--gp-font-display);
+  font-size: clamp(2.25rem, 1.6rem + 2.6vw, 3.5rem);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* The shell (layout/AppLayout.tsx): on a computer the menu runs the full height with the name on
+   top and the header sits beside it; on a phone the header holds the name and a burger, the section
+   switch drops to a second row and the menu slides in under it. */
+.app-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "section status actions";
+  align-items: center;
+  gap: 0.75rem 1rem;
+  block-size: 100%;
+}
+.app-header-brand { grid-area: brand; display: none; min-inline-size: 0; }
+.app-brand { display: flex; align-items: center; gap: 10px; min-inline-size: 0; }
+.app-brand-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--gp-brand), var(--gp-violet));
+  color: #ffffff;
+}
+.app-brand-name {
+  overflow: hidden;
+  font-size: 1.2rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.app-brand-mark { box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--gp-brand) 60%, transparent); }
+/* The wordmark: one word, two weights and two inks. Latin letters in every language. */
+.wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: "Readex Pro", system-ui, sans-serif;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  unicode-bidi: isolate;
+}
+.wordmark-rig { font-weight: 700; color: var(--gp-ink); }
+.wordmark-ledger {
+  font-weight: 500;
+  background: linear-gradient(100deg, var(--gp-brand) 0%, var(--gp-violet) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-inline-end: 0.04em; /* keeps the gradient's last letter from being clipped */
+}
+.wordmark[data-size="lg"] { font-size: 2.4rem; }
+.login-brand { display: flex; align-items: center; gap: 14px; }
+.login-brand .app-brand-mark { border-radius: 13px; }
+/* The two businesses on this panel: every page shows one or the other, never both together. */
+.section-switch {
+  grid-area: section;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--gp-line);
+  border-radius: 10px;
+  background: var(--gp-raise);
+}
+.section-tab {
+  padding: 0.3125rem 0.875rem;
+  border-radius: 7px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--gp-muted);
+}
+.section-tab:hover { color: var(--gp-ink); }
+.section-tab[aria-selected="true"] {
+  background: var(--gp-brand);
+  color: var(--gp-brand-ink);
+}
+.app-header-status {
+  grid-area: status;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+/* The viewer's own choices (theme, language, edit mode, account), set apart from the data. */
+.app-header-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--gp-line);
+}
+/* «Open Salad»: Salad's colour dot, the same violet as a machine busy on Salad. */
+.app-salad { font-weight: 600; }
+.app-salad-dot {
+  display: block;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--gp-state-salad);
+}
+.app-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 3px;
+  padding-inline: 3px 10px;
+  border: 1px solid var(--gp-line);
+  border-radius: 999px;
+  background: var(--gp-surface);
+  color: var(--gp-ink-2);
+}
+.app-user:hover { background: var(--gp-raise); color: var(--gp-ink); }
+.app-user:focus-visible { outline: 2px solid var(--gp-accent); outline-offset: 2px; }
+.app-user-avatar {
+  display: grid;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 50%;
+  background: var(--gp-brand-soft);
+  color: var(--gp-accent);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.app-user-name {
+  max-inline-size: 9rem;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* «متصل · آخر تحديث قبل دقيقتين», or the failing count. */
+.sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 5px 12px;
+  border: 1px solid var(--gp-line);
+  border-radius: 999px;
+  background: var(--gp-raise);
+  font-size: 0.8125rem;
+  color: var(--gp-ink-2);
+  white-space: nowrap;
+}
+.sync-pill > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.sync-dot {
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--gp-muted);
+}
+.sync-dot[data-state="ok"] {
+  background: var(--gp-good);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gp-good) 22%, transparent);
+}
+.sync-dot[data-state="failing"] {
+  background: var(--gp-bad);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gp-bad) 22%, transparent);
+}
+/* On a phone: the name and the actions on the first row, the section switch on the second. */
+@media (max-width: 47.99em) {
+  .app-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "brand actions" "section section";
+    grid-template-rows: 48px 44px;
+    align-content: start;
+    gap: 0 0.5rem;
+  }
+  .app-header-brand { display: flex; align-items: center; gap: 8px; }
+  .app-header-status { display: none; }
+  .app-header-actions { gap: 4px; padding-inline-start: 0; border-inline-start: 0; }
+  .app-user { padding-inline-end: 6px; }
+  .app-user-name { display: none; }
+  .section-switch { inline-size: 100%; }
+  .section-tab { flex: 1 1 0; }
+}
+
+/* Every segmented control: the active segment is brand-filled with brand ink (both schemes). */
+.gp-seg-indicator.gp-seg-indicator { background: var(--gp-brand); box-shadow: none; }
+.gp-seg-label.gp-seg-label[data-active] { color: var(--gp-brand-ink); }
+
+/* The running rental: one card, the money on one side, the time left on the other, the
+   contract's timeline along the bottom. */
+.rental-card {
+  max-inline-size: 58rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.rental-card-top {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+.rental-card-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1.25rem 1.5rem;
+}
+.rental-card-cell + .rental-card-cell {
+  border-block-start: 1px solid var(--rule);
+}
+@media (min-width: 62em) {
+  .rental-card-top {
+    grid-template-columns: 1.15fr 1fr;
+  }
+  .rental-card-cell + .rental-card-cell {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--rule);
+  }
+}
+.rental-figure {
+  font-family: var(--gp-font-display);
+  font-size: clamp(2.25rem, 1.8rem + 1.6vw, 3rem);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.rental-terms {
+  margin: 0.6rem 0 0;
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.875rem;
+}
+.rental-terms > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block-start: 0.3rem;
+  border-block-start: 1px solid var(--rule);
+}
+.rental-terms dt {
+  opacity: 0.75;
+}
+.rental-terms dd {
+  margin: 0;
+  font-weight: 600;
+}
+.rental-terms dd span {
+  font-weight: 400;
+  opacity: 0.7;
+}
+.countdown {
+  display: flex;
+  gap: 1.75rem;
+  margin-block-start: 0.5rem;
+}
+.countdown-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-inline-size: 3.5rem;
+}
+.countdown-value {
+  font-family: var(--gp-font-display);
+  font-size: clamp(2.25rem, 1.8rem + 1.6vw, 3rem);
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.countdown-label {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+.rental-card-timeline {
+  padding: 0.9rem 1.5rem 1rem;
+  border-block-start: 1px solid var(--rule);
+}
+.timeline-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-start: 0.5rem;
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+.market-price {
+  font-family: var(--gp-font-display);
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.market-good {
+  color: var(--good);
+}
+.market-strong {
+  font-weight: 700;
+}
+
+/* One card in detail. Grids of figures share 1px gaps on the rule colour, so a row that wraps
+   on a narrow screen keeps its dividers and no figure runs into the next. */
+.mk-panel {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+}
+.mk-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 16px;
+}
+.mk-hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px;
+}
+.mk-hero-figure {
+  font-family: var(--gp-font-display);
+  font-size: clamp(2.25rem, 1.8rem + 1.6vw, 3rem);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--good);
+}
+.mk-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 1px;
+  background: var(--rule);
+  overflow: hidden;
+}
+.mk-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 22px 20px;
+  background: var(--surface);
+  min-inline-size: 0;
+}
+.mk-fact-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.mk-calc {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 26px 28px;
+}
+.mk-calc-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.mk-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.mk-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  background: var(--soft);
+  min-inline-size: 0;
+}
+.mk-result-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.mk-compare {
+  overflow: hidden;
+}
+.mk-compare-row {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1.6fr) repeat(3, minmax(6.5rem, 1fr)) minmax(10rem, 1.4fr);
+  align-items: center;
+  gap: 12px 20px;
+  padding: 16px 22px;
+  border-block-end: 1px solid var(--rule);
+}
+.mk-compare-row:last-child {
+  border-block-end: 0;
+}
+.mk-compare-head {
+  padding-block: 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--soft);
+}
+.mk-best {
+  background: var(--good-tint);
+}
+.mk-compare-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.mk-compare-cut {
+  flex-basis: 100%;
+}
+.mk-compare-net {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mk-net-meter > span {
+  background: var(--good);
+}
+@media (max-width: 56em) {
+  .mk-compare-head {
+    display: none;
+  }
+  .mk-compare-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mk-compare-name {
+    grid-column: 1 / -1;
+  }
+  .mk-compare-row [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
+}
+.mk-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 16px;
+}
+.mk-buy,
+.mk-history {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px 26px;
+}
+.mk-range-track {
+  position: relative;
+  block-size: 10px;
+  border-radius: 5px;
+  background: var(--track);
+}
+.mk-range-band {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 5px;
+  background: var(--accent-soft);
+}
+.mk-range-mark {
+  position: absolute;
+  inset-block-start: -3px;
+  inline-size: 4px;
+  block-size: 16px;
+  margin-inline-start: -2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.mk-range-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-block-start: 6px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.mk-empty {
+  flex: 1;
+  min-block-size: 9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 16px;
+  border: 1px dashed var(--field);
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* The same look on every page: the menu on the panel colour, the header and pages on the page
+   colour, tables in panels with a quiet head row, rounded corners throughout. */
+/* A red alert left with nothing to say (a cancelled action password, lib/format.ts errorMessage) is
+   not shown at all, on pages that print the message without asking first. */
+.mantine-Alert-root:has(> .mantine-Alert-wrapper > .mantine-Alert-body:empty) { display: none; }
+
+.mantine-AppShell-header {
+  background: color-mix(in srgb, var(--gp-bg) 92%, transparent);
+  backdrop-filter: blur(6px);
+}
+.mantine-AppShell-navbar {
+  background: var(--gp-surface);
+}
+.mantine-AppShell-header,
+.mantine-AppShell-navbar {
+  border-color: var(--gp-line);
+}
+.mantine-AppShell-main {
+  background: var(--paper);
+}
+.mantine-TableScrollContainer-scrollContainer {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--gp-radius);
+}
+.mantine-Accordion-panel .mantine-TableScrollContainer-scrollContainer,
+.gp-panel .mantine-TableScrollContainer-scrollContainer {
+  border: 0;
+  background: transparent;
+}
+.mantine-Table-th {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.mantine-Table-tr,
+.mantine-Table-th,
+.mantine-Table-td {
+  border-color: var(--rule) !important;
+}
+.mantine-TableScrollContainer-scrollContainer .mantine-Table-th:first-child,
+.mantine-TableScrollContainer-scrollContainer .mantine-Table-td:first-child {
+  padding-inline-start: 18px;
+}
+.mantine-TableScrollContainer-scrollContainer .mantine-Table-th:last-child,
+.mantine-TableScrollContainer-scrollContainer .mantine-Table-td:last-child {
+  padding-inline-end: 18px;
+}
+
+/* The menu: the name on top (computer), the groups, and the account box at the foot. */
+.nav-brand {
+  padding: 6px 8px 14px;
+  margin-block-end: 6px;
+  border-block-end: 1px solid var(--gp-line);
+}
+.nav-groups {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+}
+/* Sidebar groups: a small muted label over each run of pages. */
+.nav-group + .nav-group {
+  margin-block-start: 14px;
+}
+.nav-group-label {
+  padding: 8px 12px 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--gp-muted);
+}
+.mantine-NavLink-root {
+  padding-block: 9px;
+  border-radius: 10px;
+  margin-block-end: 2px;
+  color: var(--gp-ink-2);
+}
+.mantine-NavLink-root:hover {
+  background: var(--gp-raise);
+}
+/* The page that is open: a soft filled pill in the accent. */
+.mantine-NavLink-root[data-active],
+.mantine-NavLink-root[data-active]:hover {
+  background: var(--gp-brand-soft);
+  color: var(--gp-accent);
+  font-weight: 600;
+}
+.nav-foot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
+  margin-block-start: 12px;
+  padding: 12px;
+  border: 1px solid var(--gp-line);
+  border-radius: 12px;
+  background: var(--gp-raise);
+}
+.nav-foot-avatar {
+  display: grid;
+  place-items: center;
+  grid-row: span 2;
+  inline-size: 34px;
+  block-size: 34px;
+  border-radius: 50%;
+  background: var(--gp-brand-soft);
+  color: var(--gp-accent);
+  font-weight: 700;
+}
+.nav-foot-name {
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--gp-ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nav-foot-role { font-size: 0.75rem; color: var(--gp-muted); }
+.nav-foot-sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  grid-column: 1 / -1;
+  margin-block-start: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--gp-line);
+  font-size: 0.75rem;
+  color: var(--gp-muted);
+}
+
+.thin-meter {
+  block-size: 6px;
+  border-radius: 3px;
+  background: var(--track);
+  overflow: hidden;
+}
+.thin-meter > span {
+  display: block;
+  block-size: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.gpu-gauge {
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--rule);
+}
+.gauge-temp {
+  font-family: var(--gp-font-display);
+  font-size: 2.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.heat-warm { color: var(--gp-warn-text); }
+.heat-hot { color: var(--danger); }
+.temp-scale {
+  position: relative;
+  block-size: 6px;
+  border-radius: 3px;
+  background: var(--rule);
+}
+.temp-limit {
+  position: absolute;
+  inset-block: -3px;
+  inline-size: 2px;
+  background: var(--danger);
+}
+.temp-mark {
+  position: absolute;
+  inset-block-start: -4px;
+  inline-size: 14px;
+  block-size: 14px;
+  margin-inline-start: -7px;
+  border-radius: 50%;
+  border: 2px solid var(--mantine-color-body);
+}
+.heat-bg-cool { background: var(--gp-good); }
+.heat-bg-warm { background: var(--gp-warn); }
+.heat-bg-hot { background: var(--danger); }
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Mantine's own text colours follow the panel's: its default light "dimmed" grey reads at about
+   3.3:1 on white, under the 4.5:1 that small text needs. Windows, menus and popovers take the
+   panel colour (Mantine draws them on "body"); the page itself keeps the page colour (body rule). */
+:root[data-mantine-color-scheme="light"],
+:root[data-mantine-color-scheme="dark"] {
+  --mantine-color-dimmed: var(--muted);
+  --mantine-color-text: var(--ink);
+  --mantine-color-body: var(--gp-surface);
+  --mantine-color-anchor: var(--gp-accent);
+}
+
+/* Mining calculator. The one loud thing is the day's figure; everything else is a quiet ledger. */
+.calc { display: flex; flex-direction: column; gap: 28px; }
+
+.rent-panel { border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); padding: 20px 22px; min-inline-size: 0; }
+@media (max-width: 480px) { .rent-panel { padding: 16px; } }
+.rent-label { font-size: 0.8125rem; font-weight: 700; color: var(--accent); }
+.rent-good { color: var(--good); }
+.rent-num { text-align: end; white-space: nowrap; }
+.rent-best td { background: var(--good-tint); }
+.rent-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-block-end: 14px; text-align: center; }
+.rent-fact { font-size: 1.625rem; font-weight: 700; }
+.rent-two { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 20px; }
+@media (max-width: 760px) { .rent-two { grid-template-columns: 1fr; } .rent-facts { grid-template-columns: 1fr; } }
+
+/* Shared pieces (components/ui). */
+.gp-num {
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.gp-panel {
+  background: var(--gp-surface);
+  border: 1px solid var(--gp-line);
+  border-radius: var(--gp-radius);
+  box-shadow: var(--gp-shadow);
+  padding: 18px 20px;
+  min-inline-size: 0;
+}
+.gp-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-block-end: 14px;
+}
+.gp-panel-headings { min-inline-size: 0; }
+/* The small muted bold line above a title («نبض الأرباح», «صحة الأجهزة») and above a page's title. */
+.gp-eyebrow {
+  margin: 0 0 2px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--gp-muted);
+}
+.gp-panel-title {
+  margin: 0;
+  font-family: var(--gp-font-display);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--gp-ink);
+}
+.gp-hint {
+  font-size: 0.78rem;
+  color: var(--gp-muted);
+}
+.gp-panel-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gp-figure {
+  padding: 18px 22px;
+  min-inline-size: 0;
+}
+.gp-figure-label {
+  font-size: 0.8125rem;
+  color: var(--gp-muted);
+}
+.gp-figure-value {
+  margin-block-start: 6px;
+  font-family: var(--gp-font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--gp-ink);
+  white-space: nowrap;
+}
+.gp-figure-sub {
+  margin-block-start: 6px;
+  font-size: 0.78rem;
+  color: var(--gp-ink-2);
+}
+.gp-figure[data-tone="hero"] {
+  background: linear-gradient(135deg, var(--gp-hero-from) 0%, var(--gp-hero-to) 100%);
+  color: #ffffff;
+}
+.gp-figure[data-tone="hero"] .gp-figure-label { color: rgb(255 255 255 / 90%); }
+.gp-figure[data-tone="hero"] .gp-figure-value {
+  font-size: clamp(2rem, 1.5rem + 1.6vw, 2.5rem);
+  font-weight: 700;
+  color: #ffffff;
+}
+.gp-figure[data-tone="hero"] .gp-figure-sub {
+  display: inline-flex;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 16%);
+  color: #ffffff;
+}
+
+.gp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.gp-pill-icon { display: inline-flex; }
+.gp-pill[data-tone="good"] { background: var(--gp-good-soft); color: var(--gp-good); }
+.gp-pill[data-tone="bad"] { background: var(--gp-bad-soft); color: var(--gp-bad); }
+.gp-pill[data-tone="warn"] { background: var(--gp-warn-soft); color: var(--gp-warn-text); }
+.gp-pill[data-tone="idle"] { background: var(--gp-raise); color: var(--gp-ink-2); }
+
+.gp-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--gp-line);
+  border-radius: 10px;
+  background: var(--gp-surface);
+  color: var(--gp-ink-2);
+  font-size: 0.8125rem;
+}
+.gp-toggle[aria-pressed="true"] {
+  background: var(--gp-brand);
+  border-color: var(--gp-brand);
+  color: var(--gp-brand-ink);
+  font-weight: 600;
+}
+.gp-toggle:focus-visible {
+  outline: 2px solid var(--gp-brand);
+  outline-offset: 2px;
+}
+
+.gp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+  color: var(--gp-ink-2);
+}
+.gp-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gp-swatch {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.gp-table-wrap {
+  overflow-x: auto;
+}
+.gp-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+.gp-table th {
+  padding: 8px 10px;
+  border-block-end: 1px solid var(--gp-line);
+  text-align: start;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--gp-muted);
+}
+.gp-table td {
+  padding: 10px;
+  border-block-end: 1px solid var(--gp-line);
+  color: var(--gp-ink);
+}
+.gp-table tr:last-child td {
+  border-block-end: 0;
+}
+/* A loss: the minus sign plus the bad tone (on the hero, the whole tile turns). */
+.gp-figure[data-negative] .gp-figure-value { color: var(--gp-bad); }
+.gp-figure[data-tone="hero"][data-negative] {
+  background: linear-gradient(135deg, var(--gp-hero-loss-from) 0%, var(--gp-hero-loss-to) 100%);
+}
+.gp-figure[data-tone="hero"][data-negative] .gp-figure-value { color: #ffffff; }
+
+/* Dashboard (pages/dashboard). Desktop first at 1440px; one column on a phone. */
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-inline-size: 0;
+}
+/* A period in one look: its total, then each part with a bar of its size (ChartFrame's default). */
+.gp-period { display: grid; gap: 14px; }
+.gp-period-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.gp-period-total > span { color: var(--gp-muted); font-size: 0.875rem; }
+.gp-period-total > b {
+  font-family: var(--gp-font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: var(--gp-ink);
+}
+.gp-period-total > b[data-negative] { color: var(--gp-bad); }
+.gp-period-total > small { color: var(--gp-muted); font-size: 0.8125rem; }
+.gp-period-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.gp-period-list li {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.2fr) minmax(80px, 2fr) auto 3.2em;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+.gp-period-name { display: inline-flex; align-items: center; gap: 8px; min-inline-size: 0; overflow-wrap: anywhere; }
+.gp-period-bar { block-size: 10px; border-radius: 999px; background: var(--gp-raise); overflow: hidden; }
+.gp-period-bar i { display: block; block-size: 100%; border-radius: 999px; }
+.gp-period-list b { font-weight: 600; color: var(--gp-ink); text-align: end; }
+.gp-period-list b[data-negative] { color: var(--gp-bad); }
+.gp-period-list small { color: var(--gp-muted); text-align: end; }
+@media (max-width: 560px) {
+  .gp-period-list li { grid-template-columns: 1fr auto; }
+  .gp-period-bar { grid-column: 1 / -1; grid-row: 2; }
+  .gp-period-list small { display: none; }
+}
+.gp-toggle-quiet { border-color: transparent; background: var(--gp-raise); }
+
+/* Coins per partner: what was sold, and the small forms to enter or correct a sale. */
+.holdings-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 10px 12px; margin-block: 8px 12px;
+  border: 1px solid var(--gp-line, var(--mantine-color-default-border)); border-radius: 10px; background: var(--gp-surface-2, transparent); }
+.holdings-form .mantine-TextInput-root, .holdings-form .mantine-NativeSelect-root { min-width: 140px; flex: 1 1 140px; max-width: 220px; }
+.holdings-sold-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.holdings-sold-list > li { padding: 6px 0; border-top: 1px solid var(--gp-line, var(--mantine-color-default-border)); }
+.holdings-sold-list > li:first-child { border-top: 0; }
+.holdings-sold-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 0.875rem; }
+
+.inv-projects { margin-block: 4px 8px; }
+.inv-sub { display: block; font-size: 0.72rem; color: var(--gp-muted); }
+
+/* Edit mode: figures that can be changed show a quiet dashed underline; the changes wait in one bar
+   at the foot of the page and are saved together with one password. */
+.editable { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px; border-radius: 4px;
+  border-block-end: 1px dashed color-mix(in srgb, var(--gp-accent, var(--mantine-primary-color-filled)) 70%, transparent);
+  padding-inline: 2px; }
+.editable:disabled { cursor: default; }
+.editable:focus-visible { outline: 2px solid var(--gp-accent, var(--mantine-primary-color-filled)); outline-offset: 2px; }
+.editable:hover:not(:disabled) { background: color-mix(in srgb, var(--gp-accent, var(--mantine-primary-color-filled)) 10%, transparent); }
+.editable[data-staged] { border-block-end-style: solid; color: var(--gp-accent, var(--mantine-primary-color-filled)); font-weight: 700; }
+.editable-mark { opacity: 0.55; align-self: center; }
+.editable-form { display: inline-flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 6px; vertical-align: middle; }
+.edit-bar { position: fixed; inset-inline: 0; inset-block-end: 16px; margin-inline: auto; z-index: 300;
+  inline-size: min(720px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
+  border-radius: 14px; border: 1px solid var(--gp-line, var(--mantine-color-default-border));
+  background: var(--mantine-color-body); box-shadow: 0 10px 30px rgb(0 0 0 / 0.18); }
+.edit-bar-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.edit-bar-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-block-size: 30vh; overflow: auto; }
+.edit-bar-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px 12px; font-size: 0.85rem; }
+.edit-bar-list > li[data-error] .edit-bar-change { color: var(--gp-bad, var(--mantine-color-red-6)); }
+.edit-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edit-bar-change s { color: var(--gp-muted); }
+.edit-bar-error { grid-column: 1 / -1; color: var(--gp-bad, var(--mantine-color-red-6)); }
+
+tr[data-unused] > td { color: var(--gp-muted); }
+
+.edition-mark { cursor: pointer; border-style: dashed; font-weight: 600; }
+.edition-form { padding: 8px 10px; border: 1px dashed var(--gp-border, #d0d4dc); border-radius: 8px; margin-top: 4px; max-width: 280px; }
+.home-totals-name { display: inline-flex; align-items: center; gap: 6px; }
+.home-tip {
+  padding: 8px 10px;
+  border: 1px solid var(--gp-line);
+  border-radius: 10px;
+  background: var(--gp-surface);
+  color: var(--gp-ink);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  box-shadow: 0 4px 16px rgb(20 27 45 / 12%);
+}
+.home-tip-head { color: var(--gp-ink-2); margin-block-end: 4px; }
+.home-tip-head b { color: var(--gp-ink); }
+.home-tip-head b[data-negative] { color: var(--gp-bad); }
+.home-tip ul { margin: 0; padding: 0; list-style: none; }
+.home-tip li { display: flex; align-items: center; gap: 8px; }
+.home-tip li span:last-child { color: var(--gp-ink-2); }
+
+.home-power {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+/* The interactive ring (components/ui/Ring.tsx): a slice lifts and the rest dim while it, or its
+   row in the list beside it, is pointed at; the centre then reads that slice. */
+.gp-ring { position: relative; flex: none; }
+.gp-ring svg { display: block; overflow: visible; }
+.gp-ring-track { fill: none; stroke: var(--gp-grid); }
+.gp-ring-slice {
+  fill: none;
+  cursor: pointer;
+  outline: none;
+  transition: stroke-dasharray 700ms cubic-bezier(.2, .7, .2, 1), stroke-width 160ms ease, opacity 160ms ease;
+}
+.gp-ring-slice[data-dim] { opacity: 0.28; }
+.gp-ring-slice:focus-visible { filter: drop-shadow(0 0 2px var(--gp-ink)); }
+.gp-ring-centre {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 18%;
+  text-align: center;
+  pointer-events: none;
+}
+.gp-ring-centre b {
+  font-family: var(--gp-font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--gp-ink);
+}
+.gp-ring-centre span { font-size: 0.75rem; color: var(--gp-muted); overflow-wrap: anywhere; line-height: 1.25; }
+.gp-ring-centre small { font-size: 0.75rem; font-weight: 600; color: var(--gp-ink-2); }
+.gp-ring[data-active] .gp-ring-centre b { font-size: 1.2rem; }
+.home-power-list li[tabindex] { border-radius: 6px; padding: 2px 4px; margin: -2px -4px; cursor: default; outline: none;
+  transition: background-color 160ms ease, opacity 160ms ease; }
+.home-power-list li[data-active] { background: var(--gp-raise); }
+.home-power-list li[data-dim] { opacity: 0.5; }
+.home-power-list li[tabindex]:focus-visible { box-shadow: 0 0 0 2px var(--gp-brand); }
+@media (prefers-reduced-motion: reduce) {
+  .gp-ring-slice, .home-power-list li[tabindex] { transition: none; }
+}
+
+.home-power-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+.home-power-list li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  align-items: baseline;
+  font-size: 0.84rem;
+}
+.home-power-name { overflow-wrap: anywhere; }
+.home-power-list small {
+  grid-column: 2 / 4;
+  font-size: 0.75rem;
+  color: var(--gp-muted);
+}
+.home-dot {
+  display: inline-block;
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+@media (max-width: 560px) {
+  .home-power { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .home-power-list { inline-size: 100%; }
+}
+
+/* Partners page (pages/partners). Desktop first; one column on a phone, tables scroll inside their panel. */
+.partners {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-inline-size: 0;
+}
+
+.partners-left { color: var(--gp-ink); font-weight: 700; }
+
+/* A compact Mantine table inside a panel: tabular, quiet headers, no wrapping numbers. */
+.gp-compact { font-size: 0.84rem; }
+.gp-compact th { font-size: 0.78rem; font-weight: 500; color: var(--gp-muted); white-space: nowrap; }
+.gp-compact td { white-space: nowrap; }
+.gp-compact tfoot td { border-block-start: 1px solid var(--gp-line); }
+.gp-note { margin: 10px 0 0; line-height: 1.6; }
+.gp-warn-text { color: var(--gp-warn-text); }
+
+/* Revenue by source (dashboard) */
+:root { --gp-source-mining: #1baf7a; }
+:root[data-mantine-color-scheme="dark"] { --gp-source-mining: #199e70; }
+
+/* Devices page (pages/devices): the dashboard's panels; tables scroll inside their panel. */
+.devices {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-inline-size: 0;
+}
+.devices-strip {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr 1fr;
+  gap: 1px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--gp-line);
+}
+.devices-strip > .gp-figure { background: var(--gp-surface); }
+.devices-strip > .gp-figure[data-tone="hero"] { background: linear-gradient(135deg, var(--gp-hero-from) 0%, var(--gp-hero-to) 100%); }
+/* A figure estimated from an entered hashrate: the word «تقديري» beside it, small and wrapping. */
+.estimate-tag { display: inline-block; max-inline-size: 100%; margin-inline-start: 4px; font-size: var(--mantine-font-size-xs); font-weight: 400; color: var(--mantine-color-dimmed); white-space: normal; overflow-wrap: anywhere; }
+.estimate-part { font-size: var(--mantine-font-size-xs); font-weight: 400; color: var(--mantine-color-dimmed); white-space: normal; }
+@media (max-width: 1180px) {
+  .devices-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .devices-strip { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Electricity page (pages/electricity): the dashboard's panels; tables scroll inside their panel. */
+.elec {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-inline-size: 0;
+}
+
+/* Earnings & reports (pages/reports): the dashboard's panels; tables scroll inside their panel. */
+.reports {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-inline-size: 0;
+}
+
+.partners-recovery-sum {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 320px);
+  gap: 20px;
+  align-items: center;
+  margin-block-end: 14px;
+  padding-block-end: 14px;
+  border-block-end: 1px solid var(--gp-line);
+}
+.partners-recovery-sum dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 0.86rem;
+}
+.partners-recovery-sum dt { color: var(--gp-muted); }
+.partners-recovery-sum dd { margin: 0; text-align: end; font-weight: 600; }
+@media (max-width: 520px) {
+  .partners-recovery-sum { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .partners-recovery-sum dl { inline-size: 100%; }
+}
+
+/* Partner card (components/PartnerCard.tsx): a partner's name opens it, a quiet link in the ink colour. */
+.pcard-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  border-radius: 3px;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.pcard-name:hover, .pcard-name:focus-visible { text-decoration: underline; }
+.pcard-name:focus-visible { outline: 2px solid var(--gp-brand); outline-offset: 2px; }
+.pcard { display: flex; flex-direction: column; gap: 14px; min-inline-size: 0; }
+.pcard .gp-panel { padding: 14px 16px; }
+.pcard-figures {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr 1fr;
+  gap: 1px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--gp-line);
+}
+.pcard .pcard-figures { padding: 0; }
+.pcard-figures > .gp-figure { background: var(--gp-surface); padding: 14px 16px; }
+.pcard-figures > .gp-figure[data-tone="hero"] { background: linear-gradient(135deg, var(--gp-hero-from) 0%, var(--gp-hero-to) 100%); }
+.pcard-figures > .gp-figure[data-tone="hero"][data-negative] { background: linear-gradient(135deg, var(--gp-hero-loss-from) 0%, var(--gp-hero-loss-to) 100%); }
+.pcard-figures .gp-figure[data-tone="hero"] .gp-figure-value { font-size: clamp(1.6rem, 1.3rem + 1vw, 2rem); }
+.pcard-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 14px;
+  align-items: start;
+}
+/* The ring above its figures: beside it, the column left in the modal is too narrow for the labels. */
+.pcard-recovery { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.pcard-recovery dl { inline-size: 100%; }
+.pcard-chart { inline-size: 100%; block-size: 170px; }
+.pcard-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 0.9rem; }
+.pcard-price b { font-size: 1.05rem; }
+.pcard-flat { margin: 0; }
+.pcard-form { padding: 12px; border-radius: 12px; background: var(--gp-raise); }
+.pcard-list { margin: 0; padding: 0; list-style: none; font-size: 0.84rem; }
+.pcard-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding-block: 6px;
+  border-block-end: 1px solid var(--gp-line);
+}
+.pcard-list li:last-child { border-block-end: 0; }
+.pcard-list li > :first-child { color: var(--gp-muted); }
+.pcard-list li > :nth-child(2) { overflow-wrap: anywhere; }
+.pcard-list b[data-negative] { color: var(--gp-bad); }
+/* Each project's price today: the project's name leads, in the ink colour. */
+.pcard-scopes li > :first-child { color: inherit; font-weight: 600; overflow-wrap: anywhere; }
+/* A long project name wraps inside its chip instead of widening the card past a phone's width. */
+.pcard-chip { max-inline-size: 100%; block-size: auto; min-block-size: var(--chip-size, 24px); white-space: normal; overflow-wrap: anywhere; line-height: 1.3; padding-block: 3px; }
+@media (max-width: 860px) {
+  .pcard-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .pcard-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pcard-figures > .gp-figure[data-tone="hero"] { grid-column: 1 / -1; }
+  /* Hero on its own row, then two pairs would leave the last tile alone: it takes the whole row. */
+  .pcard-figures > .gp-figure:last-child:nth-child(even) { grid-column: 1 / -1; }
+}
+
+/* The dues page («المستحقات»): a summary row, then one card per month with its due date; on phones
+   each line stacks. */
+.dues { display: flex; flex-direction: column; gap: 16px; min-inline-size: 0; }
+.pcard-open-months { display: block; }
+
+/* A donut with its list (components/ui/RingCard.tsx): the invoice and the electricity page. */
+.gp-ringcard {
+  min-inline-size: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--gp-line);
+  border-radius: 12px;
+  background: var(--gp-surface);
+}
+.gp-ringcard-title {
+  margin: 0 0 10px;
+  font-family: var(--gp-font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--gp-ink);
+}
+.gp-ringcard-body { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.gp-ringcard-list { flex: 1 1 140px; min-inline-size: 0; margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.gp-ringcard-list li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  font-size: 0.85rem;
+}
+.gp-ringcard-list li small { grid-column: 2 / -1; font-size: 0.75rem; color: var(--gp-muted); }
+.gp-ringcard-list li[tabindex] { border-radius: 6px; padding: 2px 4px; margin: -2px -4px; cursor: default; outline: none; }
+.gp-ringcard-list li[data-active] { background: var(--gp-raise); }
+.gp-ringcard-list li[data-dim] { opacity: 0.5; }
+.gp-ringcard-list li[tabindex]:focus-visible { box-shadow: 0 0 0 2px var(--gp-brand); }
+.gp-ringcard-name { overflow-wrap: anywhere; }
+.gp-facts { margin: 12px 0 0; display: grid; }
+.gp-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 6px;
+  border-block-end: 1px solid var(--gp-grid);
+  font-size: 0.82rem;
+}
+.gp-facts > div:last-child { border-block-end: 0; }
+.gp-facts dt { color: var(--gp-muted); min-inline-size: 0; }
+.gp-facts dd { margin: 0; text-align: end; color: var(--gp-ink); font-variant-numeric: tabular-nums; }
+.gp-facts > div[data-strong] dd { font-weight: 700; }
+
+.inv-figures .gp-figure[data-tone="hero"] .gp-figure-value { font-size: clamp(1.6rem, 1.3rem + 1vw, 2rem); }
+
+/* The invoice (components/InvoiceModal.tsx): what the PDF holds, on screen. */
+.inv { display: grid; gap: 14px; }
+.inv-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px 24px;
+  padding: 18px 22px;
+  border-radius: 14px;
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--gp-hero-from) 0%, var(--gp-hero-to) 100%);
+}
+.inv-head-main { display: grid; gap: 2px; min-inline-size: 0; }
+.inv-head-main h3 { margin: 0; font-family: var(--gp-font-display); font-size: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
+.inv-head-main span { color: rgb(255 255 255 / 85%); }
+.inv-head-kicker { font-size: 0.78rem; }
+.inv-head-meta { margin: 0; display: grid; gap: 4px; font-size: 0.8rem; }
+.inv-head-meta > div { display: flex; gap: 10px; justify-content: space-between; }
+.inv-head-meta dt { color: rgb(255 255 255 / 75%); }
+.inv-head-meta dd { margin: 0; font-weight: 600; }
+.inv-paid {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  color: var(--gp-good);
+  background: var(--gp-good-soft);
+  border: 1px solid currentColor;
+}
+.inv-paid span { display: grid; line-height: 1.25; }
+.inv-paid b { font-size: 0.95rem; }
+.inv-paid small { font-size: 0.72rem; }
+.inv-figures {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr 1fr;
+  gap: 1px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--gp-line);
+}
+.inv-figures > .gp-figure { background: var(--gp-surface); }
+.inv-figures > .gp-figure[data-tone="hero"] { background: linear-gradient(135deg, var(--gp-hero-from) 0%, var(--gp-hero-to) 100%); }
+.inv-figures > .gp-figure[data-tone="hero"][data-negative] { background: linear-gradient(135deg, var(--gp-hero-loss-from) 0%, var(--gp-hero-loss-to) 100%); }
+.inv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.inv-statement { margin: 0; display: grid; gap: 2px; }
+.inv-statement > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 8px; border-radius: 6px; font-size: 0.86rem; }
+.inv-statement > div[data-strong] { background: var(--gp-brand-soft); font-weight: 700; }
+.inv-statement > div[data-tone="muted"] { color: var(--gp-muted); }
+.inv-statement > div[data-tone="good"] dd { color: var(--gp-good); }
+.inv-statement dd { margin: 0; }
+.inv-statement dd[data-negative] { color: var(--gp-bad); }
+.inv-expenses { padding: 14px 16px; border: 1px solid var(--gp-line); border-radius: 12px; }
+@media (max-width: 860px) {
+  .inv-grid { grid-template-columns: minmax(0, 1fr); }
+  .inv-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inv-head { grid-template-columns: minmax(0, 1fr); }
+}
+/* The partner's saved invoices under the invoice (components/InvoiceModal.tsx). */
+.inv-saved { margin-block-start: 16px; padding: 14px 16px; border: 1px solid var(--gp-line); border-radius: 12px; }
+.inv-saved ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.inv-saved li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+.inv-saved li[data-current] { background: var(--gp-brand-soft); }
+.inv-saved li[data-voided] { color: var(--gp-muted); text-decoration: line-through; }
+@media (max-width: 600px) {
+  .inv-saved li { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+/* The invoice window: whether it is still following the books, the due date, a payment's reason. */
+.inv-live { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 0.8rem; color: var(--gp-brand); }
+.inv-live[data-final] { color: var(--gp-good); }
+.inv-state { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
+.inv-state small { font-size: 0.75rem; color: inherit; opacity: 0.9; }
+.inv-reason { display: block; font-size: 0.75rem; color: var(--gp-muted); font-weight: 400; }
+.inv-good { color: var(--gp-good); }
+/* Rental prices: a platform left out of the figures, and one with a wide spread. */
+tr[data-left-out] td { opacity: 0.55; }
+
+/* Settings: the last action and its undo. */
+.undo-last ul, .undo-list { margin: 0; padding-inline-start: 1.2em; }
+
+/* The owner's note and pictures on an invoice (components/InvoiceNotes.tsx): a quiet card under the
+   figures, thumbnails that open big, and the same card turned editable. */
+.inv-attach { margin-inline-start: auto; }
+.inv-notes {
+  display: grid; gap: 10px; margin-block: 12px; padding: 12px 16px;
+  border: 1px solid var(--gp-line); border-inline-start: 3px solid var(--gp-brand); border-radius: 12px;
+  background: var(--gp-surface);
+}
+.inv-notes[data-editing] { border-color: var(--gp-brand); box-shadow: 0 0 0 3px var(--gp-brand-soft); }
+.inv-notes[data-dropping] { background: var(--gp-brand-soft); }
+.inv-notes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.inv-notes-head h3 { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.inv-notes-text { margin: 0; white-space: pre-wrap; line-height: 1.7; font-size: 0.9rem; }
+.inv-notes-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+.inv-thumb { position: relative; inline-size: 76px; block-size: 76px; flex: none; }
+.inv-thumb-open {
+  display: block; inline-size: 100%; block-size: 100%; padding: 0; border: 1px solid var(--gp-line);
+  border-radius: 10px; overflow: hidden; cursor: zoom-in; background: var(--gp-brand-soft);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.inv-thumb-open:hover, .inv-thumb-open:focus-visible { transform: translateY(-1px); box-shadow: 0 4px 12px rgb(0 0 0 / 0.12); }
+.inv-thumb img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.inv-thumb-x { position: absolute; inset-block-start: -6px; inset-inline-end: -6px; }
+.inv-thumb-wait { display: grid; place-items: center; border: 1px dashed var(--gp-line); border-radius: 10px; }
+.inv-thumb-add {
+  display: grid; place-items: center; align-content: center; gap: 2px; padding: 4px;
+  border: 1.5px dashed var(--gp-brand); border-radius: 10px; background: transparent; color: var(--gp-brand);
+  font: inherit; font-size: 0.7rem; line-height: 1.2; text-align: center; cursor: pointer;
+}
+.inv-thumb-add:hover, .inv-thumb-add:focus-visible { background: var(--gp-brand-soft); }
+.inv-viewer { position: relative; display: grid; place-items: center; }
+.inv-viewer img {
+  display: block; inline-size: auto; block-size: auto; max-inline-size: min(88vw, 1400px); max-block-size: 76vh;
+  border-radius: 8px; object-fit: contain; background: var(--gp-brand-soft);
+}
+.inv-viewer-prev, .inv-viewer-next { position: absolute; inset-block-start: 50%; transform: translateY(-50%); opacity: 0.92; }
+.inv-viewer-prev { inset-inline-start: 8px; }
+.inv-viewer-next { inset-inline-end: 8px; }
+
+/* ── UI kit for the three pages (components/ui, 2026-12-17). Pages add their own CSS file; these
+   classes are shared. A page's KPI row: <div className="gp-kpis"> of KpiCards. ── */
+.gp-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-block-end: 18px;
+}
+.gp-page-head-text { min-inline-size: 0; }
+.gp-page-title {
+  margin: 0;
+  font-family: var(--gp-font-display);
+  font-size: clamp(1.375rem, 1.2rem + 0.6vw, 1.75rem);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--gp-ink);
+}
+.gp-page-sub { margin: 4px 0 0; font-size: 0.875rem; color: var(--gp-muted); }
+.gp-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.gp-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 12px;
+}
+.gp-kpi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+  padding: 16px 18px;
+  background: var(--gp-surface);
+  border: 1px solid var(--gp-line);
+  border-radius: var(--gp-radius);
+  box-shadow: var(--gp-shadow);
+  overflow: hidden;
+}
+/* The thin coloured top edge; an estimate's edge is hatched (dashes), the project's estimate mark. */
+.gp-kpi::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: 2px;
+  background: var(--gp-kpi-edge, transparent);
+}
+.gp-kpi[data-accent="blue"] { --gp-kpi-edge: var(--gp-edge-blue); }
+.gp-kpi[data-accent="green"] { --gp-kpi-edge: var(--gp-edge-green); }
+.gp-kpi[data-accent="violet"] { --gp-kpi-edge: var(--gp-edge-violet); }
+.gp-kpi[data-accent="amber"] { --gp-kpi-edge: var(--gp-edge-amber); }
+.gp-kpi[data-accent="red"] { --gp-kpi-edge: var(--gp-edge-red); }
+.gp-kpi[data-estimate]::before {
+  background: repeating-linear-gradient(90deg, var(--gp-kpi-edge, var(--gp-muted)) 0 6px, transparent 6px 10px);
+}
+.gp-kpi-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-inline-size: 0; }
+.gp-kpi-label { min-inline-size: 0; font-size: 0.8125rem; font-weight: 500; color: var(--gp-muted); }
+.gp-kpi-label .estimate-tag { margin-inline-start: 6px; }
+.gp-kpi-icon { display: inline-flex; flex: none; color: var(--gp-kpi-edge, var(--gp-muted)); }
+.gp-kpi-value {
+  overflow: hidden;
+  font-family: var(--gp-font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--gp-ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gp-kpi[data-hero] { padding: 20px 22px; gap: 6px; }
+.gp-kpi[data-hero] .gp-kpi-label { font-size: 0.875rem; }
+.gp-kpi[data-hero] .gp-kpi-value { font-size: clamp(1.875rem, 1.4rem + 1.4vw, 2.375rem); }
+.gp-kpi[data-negative] .gp-kpi-value { color: var(--gp-bad); }
+.gp-kpi-sub { min-inline-size: 0; font-size: 0.78rem; color: var(--gp-ink-2); }
+.gp-kpi-body { margin-block-start: 6px; min-inline-size: 0; }
+
+/* A choice of one period (RangePicker): a segmented row of radios. */
+.gp-range {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--gp-line);
+  border-radius: 10px;
+  background: var(--gp-raise);
+}
+.gp-range-opt {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--gp-muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gp-range-opt:hover { color: var(--gp-ink); }
+.gp-range-opt[aria-checked="true"] { background: var(--gp-brand); color: var(--gp-brand-ink); }
+.gp-range-opt:focus-visible { outline: 2px solid var(--gp-accent); outline-offset: 1px; }
+.gp-range-opt:disabled { opacity: 0.45; cursor: default; }
+
+/* The machine filter (MachineFilter): «N من M» and a checklist with each machine's colour. */
+.gp-mfilter-swatches { display: inline-flex; }
+.gp-mfilter-swatches .gp-swatch { inline-size: 8px; block-size: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--gp-raise); }
+.gp-mfilter-swatches .gp-swatch + .gp-swatch { margin-inline-start: -3px; }
+.gp-mfilter-tools { display: flex; gap: 6px; margin-block-end: 6px; }
+.gp-mfilter-list { display: grid; gap: 2px; max-block-size: 300px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.gp-mfilter-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; }
+.gp-mfilter-row:hover { background: var(--gp-raise); }
+
+/* A machine's state (StatusDot): the dot and the word, so it never rests on colour alone. */
+.gp-status { display: inline-flex; align-items: center; gap: 7px; font-size: 0.8125rem; color: var(--gp-ink-2); white-space: nowrap; }
+.gp-dot {
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--gp-dot, var(--gp-muted));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gp-dot, var(--gp-muted)) 22%, transparent);
+}
+.gp-dot[data-state="rented"] { --gp-dot: var(--gp-state-rented); }
+.gp-dot[data-state="mining"] { --gp-dot: var(--gp-state-mining); }
+.gp-dot[data-state="salad"] { --gp-dot: var(--gp-state-salad); }
+.gp-dot[data-state="idle"] { --gp-dot: var(--gp-state-idle); }
+.gp-dot[data-state="stopped"] { --gp-dot: var(--gp-state-stopped); }
+
+/* Where a machine's money comes from (SourceTag): Clore · تعدين XMR · Salad. */
+.gp-source {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid var(--gp-line);
+  border-radius: 6px;
+  background: var(--gp-raise);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--gp-ink-2);
+  white-space: nowrap;
+}
+.gp-source[data-source="clore"] { color: var(--gp-accent); background: var(--gp-brand-soft); border-color: transparent; }
+.gp-source[data-source="mining"] { color: var(--gp-warn-text); background: var(--gp-warn-soft); border-color: transparent; }
+.gp-source[data-source="salad"] { color: var(--gp-violet); background: var(--gp-violet-soft); border-color: transparent; }
+
+/* Settings: one page, a tab per part. */
+.settings { display: flex; flex-direction: column; min-inline-size: 0; }
+/* The card on top of settings (pages/settings/QuickSettings.tsx): label on one side, its control on
+   the other, one hairline between rows, like the Salad Tracker extension's settings card. */
+.gp-panel.qs { margin-block-end: 18px; }
+.qs-rows { display: flex; flex-direction: column; }
+.qs-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 24px;
+  padding-block: 12px;
+  border-block-end: 1px solid var(--gp-line);
+}
+.qs-row:first-child { padding-block-start: 2px; }
+.qs-row:last-child { border-block-end: 0; padding-block-end: 2px; }
+.qs-label { display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; }
+.qs-label > span { font-size: 0.9375rem; font-weight: 600; color: var(--gp-ink); }
+.qs-control { display: flex; justify-content: flex-end; }
+.qs-price { display: flex; align-items: flex-start; gap: 8px; }
+/* A viewer can't change the wait, but still reads the one in force. */
+.qs .gp-range-opt[aria-checked="true"]:disabled { opacity: 1; }
+.qs-unit { font-size: 0.75rem; color: var(--gp-muted); white-space: nowrap; }
+.qs-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--gp-raise);
+  color: var(--gp-muted);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.qs-badge[data-on] { background: var(--gp-good-soft); color: var(--gp-good); }
+.qs-badge-sub { font-weight: 500; color: var(--gp-ink-2); }
+@media (max-width: 560px) {
+  .qs-row { grid-template-columns: minmax(0, 1fr); }
+  .qs-control { justify-content: flex-start; }
+}
+.settings-tabs .mantine-Tabs-list { margin-block-end: 18px; }
+.settings-tabs .mantine-Tabs-list::before { border-color: var(--gp-line); }
+.settings-tabs .mantine-Tabs-tab { font-weight: 600; color: var(--gp-muted); }
+.settings-tabs .mantine-Tabs-tab[data-active] { color: var(--gp-ink); }
+.settings-body { display: flex; flex-direction: column; gap: 18px; min-inline-size: 0; }
+.settings-users-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-forbidden { margin: 0; padding: 14px 16px; border: 1px solid var(--gp-line); border-radius: var(--gp-radius); background: var(--gp-surface); color: var(--gp-bad); font-weight: 600; }
+.settings-partners { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 0; padding: 0; list-style: none; }
+.settings-partners li {
+  padding: 4px 12px;
+  border: 1px solid var(--gp-line);
+  border-radius: 999px;
+  background: var(--gp-raise);
+}

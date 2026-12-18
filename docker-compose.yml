@@ -1,0 +1,112 @@
+# Production stack. Secrets come from .env (see scripts/setup-env.sh).
+# Only the web container is published, and only on loopback: HTTPS and public access are added
+# in front of it (a reverse proxy or a tunnel such as Tailscale Funnel; see README.md).
+# The database has no port.
+name: gpu-platform
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-api-env: &api-env
+  APP_ENV: production
+  SECRET_KEY: ${SECRET_KEY:?run scripts/setup-env.sh first}
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-gpu}:${POSTGRES_PASSWORD:?run scripts/setup-env.sh first}@db:5432/${POSTGRES_DB:-gpu}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?run scripts/setup-env.sh first}
+  ALLOWED_HOSTS: ${ALLOWED_HOSTS:?run scripts/setup-env.sh first}
+  CORS_ORIGINS: ${CORS_ORIGINS:-}
+  DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Bahrain}
+  ENABLE_API_DOCS: "false"
+  CLORE_API_KEY: ${CLORE_API_KEY:-}
+  KRYPTEX_ADDRESSES: ${KRYPTEX_ADDRESSES:-}
+  MARKET_ENABLED: ${MARKET_ENABLED:-true}
+  # The local currency beside USD (see .env.example); unset keeps BHD.
+  LOCAL_CURRENCY: ${LOCAL_CURRENCY-BHD}
+  LOCAL_CURRENCY_LABEL_AR: ${LOCAL_CURRENCY_LABEL_AR-د.ب}
+  LOCAL_CURRENCY_NAME_EN: ${LOCAL_CURRENCY_NAME_EN-Bahraini dinars}
+  LOCAL_CURRENCY_NAME_AR: ${LOCAL_CURRENCY_NAME_AR-الدينار البحريني}
+  LOCAL_CURRENCY_SUBUNIT_EN: ${LOCAL_CURRENCY_SUBUNIT_EN-fils}
+  LOCAL_CURRENCY_SUBUNIT_AR: ${LOCAL_CURRENCY_SUBUNIT_AR-فلس}
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gpu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/setup-env.sh first}
+      POSTGRES_DB: ${POSTGRES_DB:-gpu}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 768m
+    logging: *logging
+
+  migrate:
+    build: ./backend
+    command: ["alembic", "upgrade", "head"]
+    environment: *api-env
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [data]
+    restart: "no"
+    mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment: *api-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # data: reach the database. edge: reach Nginx and, from Phase 6, the platform APIs.
+    networks: [data, edge]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os,urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8000/api/health/ready', headers={'Host': os.environ['ALLOWED_HOSTS'].split(',')[0]}), timeout=4)"
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 15s
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    mem_limit: 128m
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+networks:
+  data:
+    internal: true
+  edge: {}
+
+volumes:
+  pg_data:

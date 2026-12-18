@@ -1,0 +1,55 @@
+# Secrets: only the placeholder file is public
+.env
+.env.*
+!.env.example
+
+# Your own machine and wallet lists (copy the .example files)
+deploy/native/machines.list
+deploy/native/miners.list
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node / frontend build
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# Releases, backups, database dumps
+release/
+backups/
+*.dump
+*.sql.gz
+
+# Private notes and tool state (not part of the project)
+PROJECT_STATUS.md
+GPU.md
+docs/superpowers/
+docs/TEST_RESULTS.md
+.superpowers/
+.claude/
+scripts/dev-demo-api.cmd
+scratch/
+*.bak
+*.bak-*
+*.log
+Autotune/
+Cache/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/

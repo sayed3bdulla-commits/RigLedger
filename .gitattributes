@@ -1,0 +1,9 @@
+# Keep Unix line endings in the repository and in checkouts (the scripts run on Linux).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
+*.ttf binary

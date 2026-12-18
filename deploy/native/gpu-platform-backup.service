@@ -1,0 +1,11 @@
+[Unit]
+Description=GPU platform database backup
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/gpu-platform/bin/gpu-backup.sh
+# Stay out of the way of mining and rentals.
+Nice=15
+IOSchedulingClass=idle

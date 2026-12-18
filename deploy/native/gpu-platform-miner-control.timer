@@ -1,0 +1,9 @@
+[Unit]
+Description=Apply the panel's mining choice every 30 seconds
+
+[Timer]
+OnCalendar=*:*:0/30
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

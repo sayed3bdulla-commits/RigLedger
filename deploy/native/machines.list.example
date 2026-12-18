@@ -1,0 +1,9 @@
+# Optional. ASICs are added on the panel now (Add machine: a name and its local IP), and the panel
+# reads each one at its IP every minute. A list made for older versions still works: on each run
+# its lines that aren't in the panel yet (by name or IP) are added, then read like the others.
+# Copy this file to machines.list before running scripts/install-native.sh only if you have one.
+# Wallet addresses are public by design, and nothing secret belongs in this file.
+# name|kind (cgminer or iceriver)|local IP|wallet to follow, if any|its coin|watts, only for a
+# machine that doesn't report its power|dollars a day, shown as an estimate, never counted.
+# Example (remove the leading "# " to use it):
+# miner-1|cgminer|192.168.1.50||||

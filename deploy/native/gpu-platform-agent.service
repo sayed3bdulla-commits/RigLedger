@@ -1,0 +1,17 @@
+[Unit]
+Description=GPU platform telemetry agent (reads sensors only)
+ConditionPathExists=|/etc/gpu-platform/agent.env
+ConditionPathExists=|/var/lib/gpu-platform/agent.token
+
+[Service]
+Type=oneshot
+User=gpupanel
+EnvironmentFile=/etc/gpu-platform/env
+EnvironmentFile=-/etc/gpu-platform/agent.env
+ExecStart=/usr/bin/python3 /opt/gpu-platform/bin/gpu-agent.py
+Nice=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/gpu-platform
+TimeoutStartSec=60

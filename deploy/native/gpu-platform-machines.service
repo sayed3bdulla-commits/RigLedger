@@ -1,0 +1,19 @@
+[Unit]
+Description=Read the ASICs on the local network (status questions only)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=gpupanel
+WorkingDirectory=/opt/gpu-platform/backend
+EnvironmentFile=/etc/gpu-platform/env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# machines.list is optional (its new lines are added first); the machines in the panel are read.
+ExecStart=/opt/gpu-platform/venv/bin/python -m app.cli read-machines --file /opt/gpu-platform/bin/machines.list
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+TimeoutStartSec=90

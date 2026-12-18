@@ -1,0 +1,10 @@
+[Unit]
+Description=Read GPU sensors every minute
+
+[Timer]
+# On the clock: keeps firing even while the service is waiting for its token.
+OnCalendar=*:*:00
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

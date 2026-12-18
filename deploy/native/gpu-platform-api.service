@@ -1,0 +1,24 @@
+[Unit]
+Description=GPU platform API
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+User=gpupanel
+Group=gpupanel
+WorkingDirectory=/opt/gpu-platform/backend
+EnvironmentFile=/etc/gpu-platform/env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# Nginx on this machine is the only client, and it overwrites X-Forwarded-For.
+ExecStart=/opt/gpu-platform/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
+Restart=always
+RestartSec=3
+# The panel shares this machine with mining and rentals.
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

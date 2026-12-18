@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily GPU platform database backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+# Runs at the next boot if the machine was off at that time.
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

@@ -80,7 +80,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). MIT Licen
 - **أي عملة وأي منطقة زمنية:** الدولار مع عملتك المحلية، وسعرها يدويًا أو يتحدّث يوميًا.
 - **الحماية:** كلمة سر للإجراءات بيد المالك، وسجل تدقيق، وتراجع، ونسخ احتياطي يومي.
 
-**المنصات المدعومة:** Clore.ai وSalad ومجمّع Kryptex، وأجهزة ASIC التي تدعم cgminer أو صفحة IceRiver.
+**المنصات المدعومة:** Clore.ai وSalad ومجمّع Kryptex، وأجهزة ASIC التي تدعم cgminer .
 القراءة فقط، واللوحة لا تسجّل الدخول نيابة عنك.
 
 **التثبيت:** الدليل الكامل في [docs/INSTALL_UBUNTU.md](docs/INSTALL_UBUNTU.md).

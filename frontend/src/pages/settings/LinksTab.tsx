@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Checkbox, Code, Group, List, Loader, Modal, Select, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Checkbox, Group, List, Loader, Modal, Select, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -68,13 +68,12 @@ export function LinksTab() {
 
   return (
     <div className="settings-body">
-      {/* WAVE 2: the Salad card (machines and lifetime-earnings entries) mounts here. */}
+      {/* The Salad card: machines on Salad and the lifetime-earnings entries. */}
       <SaladSlot />
 
       {section === "gpu" && status.data && !status.data.clore_key_set && (
         <Alert color="warn" variant="light" title={t("integrations.clore_title")}>
           <Text size="sm">{t("integrations.clore_steps")}</Text>
-          <Code block dir="ltr" mt="xs">sudo nano /etc/gpu-platform/env{"\n"}sudo systemctl restart gpu-platform-api</Code>
         </Alert>
       )}
 
@@ -126,7 +125,7 @@ export function LinksTab() {
                         <Badge variant="light" color={statusColor(a.status)} w="fit-content">{t(`integrations.status_${a.status}`)}</Badge>
                         {a.last_error && <Text size="xs" c="bad">{a.last_error}</Text>}
                         {admin && a.platform === "kryptex" && a.status === "error" && (
-                          <Button size="compact-xs" variant="light" w="fit-content"
+                          <Button size="compact-sm" variant="light" w="fit-content"
                             onClick={() => setFixing({ id: a.id, label: a.label, coin: (a.coin ?? "").split("-")[0] })}>{t("integrations.fix_coin")}</Button>
                         )}
                         {a.backoff_until && <Text size="xs" c="dimmed">{t("integrations.backoff")} {formatDateTime(a.backoff_until, lang)}</Text>}

@@ -41,6 +41,8 @@ docs/TEST_RESULTS.md
 .claude/
 scripts/dev-demo-api.cmd
 scratch/
+# Scratch state that simulations and tools leave behind (write such files outside the repository)
+backend/state.json
 *.bak
 *.bak-*
 *.log

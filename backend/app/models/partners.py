@@ -1,7 +1,7 @@
 """Partners, ownable assets, contributions and effective-dated ownership shares.
 
 Ownership is always per *asset*. A device, a single GPU card, or a shared capital pool
-is an asset; a partner's share of one asset never leaks into another (GPU.md §3).
+is an asset; a partner's share of one asset never leaks into another.
 """
 
 from __future__ import annotations
@@ -154,7 +154,7 @@ class PartnerElectricityPrice(IdMixin, CreatedAtMixin, Base):
                          name="uq_partner_electricity_prices_scope_day",
                          postgresql_nulls_not_distinct=True),
         CheckConstraint("amount IS NULL OR amount >= 0", name="amount_nonneg"),
-        CheckConstraint("currency IN ('USD', 'BHD')", name="currency_known"),
+        CheckConstraint("currency IN ('USD', 'LOCAL')", name="currency_known"),
         CheckConstraint("NOT use_tariff OR (amount IS NULL AND project_id IS NOT NULL)",
                         name="tariff_on_project_only"),
     )
@@ -163,6 +163,6 @@ class PartnerElectricityPrice(IdMixin, CreatedAtMixin, Base):
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     effective_from: Mapped[date] = mapped_column(Date)
     amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
-    currency: Mapped[str] = mapped_column(String(3))
+    currency: Mapped[str] = mapped_column(String(8))
     use_tariff: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

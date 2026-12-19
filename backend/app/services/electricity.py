@@ -1,8 +1,8 @@
 """The electricity page (panel redesign) for one side of the panel (gpu or asic).
 
 Nothing here is reckoned afresh; every figure is one another page already shows:
-- Now, the month's projection, each machine's draw and average day, the tariff and the BHD rate
-  come from the electricity summary (`api.project.electricity_summary`), passed in.
+- Now, the month's projection, each machine's draw and average day, the tariff and the local
+  currency's rate come from the electricity summary (`api.project.electricity_summary`), passed in.
 - kWh and cost per machine and day, the month's and today's figures and each machine's income add
   up the side's `daily_device_pnl` rows, the rows the dashboard and the reports page read. Income is
   rental + mining + unconfirmed mining, as `distribution._device_components` counts revenue.
@@ -10,7 +10,8 @@ Nothing here is reckoned afresh; every figure is one another page already shows:
   and still owed per project, and its "paid" button records against the same project. Where a real
   bill (`electricity_bill`) covers a period the cost is that bill: the panel's figure plus the gap
   that landed on the partners. `bills` lists the entered bills.
-- BHD figures divide by the stored BHD rate (USD per BHD); with no rate there is no BHD figure.
+- Local currency figures divide by its stored rate (USD per unit), to its decimals; with no rate
+  there is none (services/local_currency.py).
 - Machines keep the order and so the colours of the dashboard's ASIC series: ascending device id,
   over the machines with a row in the chart's range plus every machine not archived.
 """
@@ -27,11 +28,10 @@ from sqlalchemy.orm import Session
 
 from app.core.money import ZERO
 from app.models import DailyDevicePnl, Device
-from app.services import accounting, distribution, electricity_bill, reports
+from app.services import accounting, distribution, electricity_bill, local_currency, reports
 
 WINDOWS = (1, 7, 30, 90)
 ALL = "all"  # the chart from the side's first day with a row
-BHD_QUANTUM = Decimal("0.001")
 PCT_QUANTUM = Decimal("0.1")
 
 
@@ -43,10 +43,8 @@ def _income(p: DailyDevicePnl) -> Decimal:
     return distribution._device_components(p)["revenue"]  # noqa: SLF001
 
 
-def _bhd(usd: Decimal | None, rate: Decimal | None) -> Decimal | None:
-    if usd is None or not rate:
-        return None
-    return (Decimal(usd) / Decimal(rate)).quantize(BHD_QUANTUM)
+def _local(db: Session, usd: Decimal | None, rate: Decimal | None) -> Decimal | None:
+    return local_currency.to_local(db, usd, rate)
 
 
 def _share(cost: Decimal, income: Decimal) -> Decimal | None:
@@ -132,7 +130,7 @@ def overview(db: Session, kind: str, days: int | str, summary: dict[str, Any]
     live = {d for d in device_ids if devices[d].archived_at is None}
     ordered = sorted(in_chart | live)
     key = {d: f"device:{d}" for d in ordered}
-    rate = summary.get("bhd_usd")
+    rate = summary.get("local_usd")
 
     daily = []
     for day in chart_days:
@@ -177,10 +175,10 @@ def overview(db: Session, kind: str, days: int | str, summary: dict[str, Any]
         "now_w": summary.get("now_w"),
         "today": {"kwh": sum((_kwh(p) for p in today_rows), ZERO),
                   "cost_usd": sum((p.electricity_cost for p in today_rows), ZERO)},
-        "month": {**month, "cost_bhd": _bhd(month["cost_usd"], rate)},
+        "month": {**month, "cost_local": _local(db, month["cost_usd"], rate)},
         "projection": {"kwh": summary.get("projected_month_kwh"), "usd": projected,
-                       "bhd": _bhd(projected, rate)},
-        "bhd_usd": rate,
+                       "local": _local(db, projected, rate)},
+        "local_usd": rate,
         "tariff_usd_per_kwh": summary.get("tariff_usd_per_kwh"),
         "series": [{"key": key[d], "name": devices[d].name, "index": i}
                    for i, d in enumerate(ordered)],

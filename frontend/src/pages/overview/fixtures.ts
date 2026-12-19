@@ -51,18 +51,21 @@ const partner = (id: number, name: string, extra: Partial<Statement["partners"][
   paid: "100.00000000", owed: "410.00000000", contributed: "6000", unconfirmed: false, projects: [], ...extra,
 });
 
-/** «هذا الشهر»: a month's view (owed = the month's due so far). */
+/** «هذا الشهر»: a month's view as the server sends it (SIM-12): paid / owed are the month's own,
+ *  all_paid / all_owed the all-time ones. */
 export function statement(over: Partial<Statement> = {}): Statement {
   return {
     from: "2026-12-01", to: "2026-12-17",
     partners: [
-      partner(1, "أحمد", { month: { due_usd: "510", paid_usd: "0", open_usd: "510", status: "running", paid_on: null, payment_id: null, lines: [] } }),
+      partner(1, "أحمد", { paid: "0", due: "510", all_paid: "100.00000000", all_owed: "410.00000000", month: { due_usd: "510", paid_usd: "0", open_usd: "510", status: "running", paid_on: null, payment_id: null, lines: [] } }),
       partner(2, "سارة", {
         revenue: "400.00000000", electricity: "60.00000000", net: "-12.50000000", owed: "-12.50000000", contributed: "4000",
+        paid: "0", due: "-12.5", all_paid: "100.00000000", all_owed: "-12.50000000",
         month: { due_usd: "-12.5", paid_usd: "0", open_usd: "-12.5", status: "running", paid_on: null, payment_id: null, lines: [] },
       }),
     ],
-    totals: { revenue: "1000", fees: "0", electricity: "150", expenses: "0", net: "497.5", paid: "200", owed: "497.5", contributed: "10000" },
+    totals: { revenue: "1000", fees: "0", electricity: "150", expenses: "0", net: "497.5", paid: "0", owed: "497.5", contributed: "10000",
+      due: "497.5", all_paid: "200", all_owed: "397.5" },
     projects: [{
       id: 7, name: "RTX 3090", capital_usd: "10000",
       partners: [{ id: 1, name: "أحمد", percent: "60", contributed_usd: "6000" }, { id: 2, name: "سارة", percent: "40", contributed_usd: "4000" }],

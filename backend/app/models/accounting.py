@@ -2,7 +2,7 @@
 
 `daily_device_pnl` and `partner_allocations` are *derived* tables written by the
 accounting engine (Phase 4). Each row keeps the inputs it was computed from (`inputs`)
-so any day can be drilled into and re-explained (GPU.md §10).
+so any day can be drilled into and re-explained.
 """
 
 from __future__ import annotations
@@ -293,7 +293,7 @@ class ElectricityBill(IdMixin, CreatedAtMixin, Base):
     __table_args__ = (
         CheckConstraint("amount > 0", name="amount_positive"),
         CheckConstraint("amount_usd > 0", name="amount_usd_positive"),
-        CheckConstraint("currency IN ('USD', 'BHD')", name="currency_known"),
+        CheckConstraint("currency IN ('USD', 'LOCAL')", name="currency_known"),
         CheckConstraint("period_end >= period_start", name="period_order"),
         CheckConstraint("(voided_at IS NULL) = (void_reason IS NULL)", name="void_has_reason"),
         Index("ix_electricity_bills_project_period", "project_id", "period_end"),
@@ -303,8 +303,8 @@ class ElectricityBill(IdMixin, CreatedAtMixin, Base):
     period_start: Mapped[date] = mapped_column(Date)
     period_end: Mapped[date] = mapped_column(Date)
     amount: Mapped[Decimal] = mapped_column(UsdAmount)  # as entered, in `currency`
-    currency: Mapped[str] = mapped_column(String(3))
-    # In USD at the stored BHD rate at the end of the period's last day, fixed when entered.
+    currency: Mapped[str] = mapped_column(String(8))
+    # In USD at the stored local rate at the end of the period's last day, fixed when entered.
     amount_usd: Mapped[Decimal] = mapped_column(UsdAmount)
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     void_reason: Mapped[str | None] = mapped_column(Text)

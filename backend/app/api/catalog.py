@@ -7,31 +7,27 @@ from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.api.deps import AuditCtx, Principal, require
-from app.core.config import get_settings
 from app.core.security import Permission
 from app.db.session import DbSession
-from app.models import AppSetting, ElectricityTariff, Expense, FxRate, GpuModel, ReferenceHashrate
+from app.models import AppSetting, ElectricityTariff, Expense, FxRate
 from app.schemas.operations import (
     ExpenseIn,
     ExpenseOut,
     FxRateIn,
     FxRateOut,
-    GpuModelIn,
-    GpuModelOut,
-    GpuModelUpdateIn,
     ReasonIn,
-    ReferenceHashrateIn,
-    ReferenceHashrateOut,
     SettingIn,
     SettingVersionOut,
     TariffChangeIn,
     TariffIn,
     TariffOut,
 )
-from app.services import audit, distribution, sync
+from app.services import audit, distribution, local_currency, sync
 from app.services import catalog as svc
 from app.services import settings as cfg_settings
 from app.services.catalog import CatalogError
@@ -53,57 +49,6 @@ def _get(db, model, obj_id: int):  # noqa: ANN001, ANN202
     if obj is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
     return obj
-
-
-# ---------------------------------------------------------------- GPU catalog
-
-
-@router.get("/gpu-models", response_model=list[GpuModelOut])
-def gpu_models(_: Viewer, db: DbSession) -> list[GpuModel]:
-    return list(db.scalars(select(GpuModel).order_by(GpuModel.manufacturer, GpuModel.model_name,
-                                                     GpuModel.vram_gb)))
-
-
-@router.post("/gpu-models", response_model=GpuModelOut, status_code=201)
-def create_gpu_model(body: GpuModelIn, _: Editor, db: DbSession, ctx: AuditCtx) -> GpuModel:
-    try:
-        model = svc.create_gpu_model(db, ctx, **body.model_dump())
-    except CatalogError as exc:
-        raise _bad(exc) from exc
-    db.commit()
-    return model
-
-
-@router.patch("/gpu-models/{model_id}", response_model=GpuModelOut)
-def update_gpu_model(model_id: int, body: GpuModelUpdateIn, _: Editor, db: DbSession,
-                     ctx: AuditCtx) -> GpuModel:
-    model = svc.update_gpu_model(db, ctx, _get(db, GpuModel, model_id),
-                                 **body.model_dump(exclude_unset=True))
-    db.commit()
-    return model
-
-
-@router.get("/reference-hashrates", response_model=list[ReferenceHashrateOut])
-def reference_hashrates(_: Viewer, db: DbSession, gpu_model_id: int | None = None
-                        ) -> list[ReferenceHashrate]:
-    q = select(ReferenceHashrate).order_by(ReferenceHashrate.algorithm,
-                                           ReferenceHashrate.source_date.desc())
-    if gpu_model_id is not None:
-        q = q.where(ReferenceHashrate.gpu_model_id == gpu_model_id)
-    return list(db.scalars(q))
-
-
-@router.post("/reference-hashrates", response_model=ReferenceHashrateOut, status_code=201)
-def create_reference_hashrate(body: ReferenceHashrateIn, _: Editor, db: DbSession,
-                              ctx: AuditCtx) -> ReferenceHashrate:
-    if body.gpu_model_id is not None:
-        _get(db, GpuModel, body.gpu_model_id)
-    try:
-        row = svc.create_reference_hashrate(db, ctx, **body.model_dump())
-    except CatalogError as exc:
-        raise _bad(exc) from exc
-    db.commit()
-    return row
 
 
 # ---------------------------------------------------------------- tariffs & expenses
@@ -134,12 +79,10 @@ def change_tariff(tariff_id: int, body: TariffChangeIn, _: Editor, db: DbSession
     row = db.get(ElectricityTariff, tariff_id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="tariff_not_found")
-    before = audit.snapshot(row)
-    row.usd_per_kwh = body.usd_per_kwh
-    if body.notes is not None:
-        row.notes = body.notes or None
-    db.flush()
-    audit.record(db, ctx, "update", "electricity_tariff", row.id, before, audit.snapshot(row))
+    try:
+        svc.change_tariff(db, ctx, row, **body.model_dump())
+    except CatalogError as exc:
+        raise _bad(exc) from exc
     distribution.refresh_from(db, ctx, row.effective_from, 3660)
     db.commit()
     return row
@@ -203,7 +146,7 @@ def void_expense(expense_id: int, body: ReasonIn, _: Editor, db: DbSession,
 def fx_rates(_: Viewer, db: DbSession, base: str | None = None) -> list[FxRate]:
     q = select(FxRate).order_by(FxRate.as_of.desc())
     if base:
-        q = q.where(FxRate.base == base.upper())
+        q = q.where(FxRate.base == local_currency.normalize(base))
     return list(db.scalars(q.limit(500)))
 
 
@@ -219,13 +162,15 @@ def create_fx_rate(body: FxRateIn, _: Admin, db: DbSession, ctx: AuditCtx) -> Fx
 
 @router.get("/settings")
 def settings(_: Viewer, db: DbSession) -> dict[str, Any]:
-    # The local currency's names come from the server's configuration, not the database.
+    # `local_currency` is the install's own currency with its rate (services/local_currency.py).
     # `collection` is read-only: the automatic reading pass, as last seen.
     offline = cfg_settings.OFFLINE_MINUTES_KEY
+    stored = svc.current_settings(db)
+    stored.pop(local_currency.AUTO_KEY, None)  # inside `local_currency`
     return {
         offline: cfg_settings.OFFLINE_MINUTES_DEFAULT,  # until migration 0043 has stored it
-        **svc.current_settings(db),
-        "local_currency": get_settings().local_currency_names,
+        **stored,
+        "local_currency": local_currency.view(db),
         "collection": sync.collection(db),
     }
 
@@ -236,11 +181,123 @@ def settings_history(_: Admin, db: DbSession) -> list[AppSetting]:
                                                        AppSetting.effective_from.desc())))
 
 
+class LocalCurrencyIn(BaseModel):
+    """Checked by `local_currency.validate`, so every refusal is `bad_currency`."""
+
+    code: Any = None
+    name_en: Any = None
+    name_ar: Any = None
+    symbol_en: Any = None
+    symbol_ar: Any = None
+    decimals: Any = None
+    subunit_en: Any = None
+    subunit_ar: Any = None
+
+
+class LocalRateIn(BaseModel):
+    usd_per_unit: Any = None  # more than zero: checked by `local_currency.set_rate`
+    applies_from: date | None = None  # None: from now
+
+
+class AutoRateIn(BaseModel):
+    value: bool
+
+
+def _currency_refused(exc: local_currency.CurrencyError) -> JSONResponse:
+    """{"detail": "bad_currency" | "currency_in_use", "message", "count"?}: the code as `detail`,
+    as every other refusal, with the stored rows' count when it is in use."""
+    body: dict[str, Any] = {"detail": exc.code, "message": str(exc)}
+    if exc.code == "currency_in_use":
+        body["count"] = exc.count
+        return JSONResponse(body, status_code=status.HTTP_409_CONFLICT)
+    return JSONResponse(body, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
+@router.put("/settings/local_currency", response_model=None)
+def set_local_currency(body: LocalCurrencyIn, _: Admin, db: DbSession,
+                       ctx: AuditCtx) -> dict[str, Any] | JSONResponse:
+    """The install's own currency. Its code and decimals are locked once anything is stored in
+    it; names, signs and sub-unit names can always change. Answers the new `local_currency`."""
+    try:
+        local_currency.set_currency(db, ctx, body.model_dump())
+    except local_currency.CurrencyError as exc:
+        db.rollback()
+        return _currency_refused(exc)
+    db.commit()
+    return local_currency.view(db)
+
+
+@router.put("/settings/local_currency/rate", response_model=None)
+def set_local_rate(body: LocalRateIn, _: Admin, db: DbSession,
+                   ctx: AuditCtx) -> dict[str, Any] | JSONResponse:
+    """USD for one unit of the local currency, from now or from the start of `applies_from`;
+    the days from then on are worked out again (local prices follow the rate day by day)."""
+    try:
+        row = local_currency.set_rate(db, ctx, body.usd_per_unit,
+                                      applies_from=body.applies_from)
+    except (local_currency.CurrencyError, CatalogError) as exc:
+        db.rollback()
+        if isinstance(exc, CatalogError):
+            exc = local_currency.CurrencyError("bad_currency", str(exc))
+        return _currency_refused(exc)
+    _rework_from(db, ctx, body.applies_from or row.as_of.date())
+    db.commit()
+    return local_currency.view(db)
+
+
+def _rework_from(db: DbSession, ctx: AuditCtx, day: date) -> None:
+    """The stored days from `day` (no earlier than the books' first day) worked out again."""
+    from sqlalchemy import func
+
+    from app.models import DailyDevicePnl
+
+    first = db.scalar(select(func.min(DailyDevicePnl.day)))
+    if first is None:
+        return  # nothing is on the books yet
+    distribution.refresh_from(db, ctx, max(day, first), 3660)
+
+
+@router.delete("/settings/local_currency/rate/{rate_id}", response_model=None)
+def delete_local_rate(rate_id: int, _: Admin, db: DbSession,
+                      ctx: AuditCtx) -> dict[str, Any] | JSONResponse:
+    """A rate entered by mistake (or the seed's fixed peg) goes; the days it stood for are worked
+    out again with the rate before (or after) it."""
+    try:
+        day = local_currency.delete_rate(db, ctx, rate_id)
+    except local_currency.CurrencyError as exc:
+        db.rollback()
+        if exc.code == "rate_not_found":
+            return JSONResponse({"detail": exc.code}, status_code=status.HTTP_404_NOT_FOUND)
+        if exc.code == "rate_in_use":
+            return JSONResponse({"detail": exc.code, "message": str(exc)},
+                                status_code=status.HTTP_409_CONFLICT)
+        return _currency_refused(exc)
+    _rework_from(db, ctx, day)
+    db.commit()
+    return local_currency.view(db)
+
+
+@router.put("/settings/local_currency/auto_rate")
+def set_local_auto_rate(body: AutoRateIn, _: Admin, db: DbSession,
+                        ctx: AuditCtx) -> dict[str, Any]:
+    """The rate read once a day by itself (open.er-api.com), or only entered by hand."""
+    local_currency.set_auto_rate(db, ctx, body.value)
+    db.commit()
+    return local_currency.view(db)
+
+
 @router.put("/settings/{key}", response_model=SettingVersionOut)
 def set_setting(key: str, body: SettingIn, _: Admin, db: DbSession, ctx: AuditCtx) -> AppSetting:
     try:
         row = svc.set_setting(db, ctx, key, body.value, body.reason, body.effective_from)
     except CatalogError as exc:
         raise _bad(exc) from exc
+    if row.reason == svc.FROM_THE_START:  # the books' days are drawn anew: work them all out
+        from app.core.timeutil import utcnow
+        from app.services import salad
+
+        if salad.account(db) is not None:
+            salad.respread(db, row.effective_from, utcnow())
+        _rework_from(db, ctx, date(2000, 1, 1))
     db.commit()
     return row

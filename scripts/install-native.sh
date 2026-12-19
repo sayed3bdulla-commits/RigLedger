@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Installs or updates the panel as system services, without Docker. Run from the unpacked release:
 #   sudo bash scripts/install-native.sh panel.example.com
-# PANEL_TIMEZONE=Area/City sets the accounting timezone on a first install (default: this machine's).
+# Optional, on the same line before "bash":
+#   PANEL_TIMEZONE=Area/City  the accounting timezone of a first install (default: this machine's,
+#                             else UTC); later changed in Settings.
+#   PANEL_CJK_FONTS=1         also install fonts-noto-cjk, so Chinese/Japanese/Korean names print
+#                             in the PDFs (about 60 MB).
+# The local currency is chosen in the panel (Settings > General); a new install starts in USD only.
 #
 # Additive on a shared machine: it creates its own user, directory, database and role, and doesn't
 # touch other databases, programs or the firewall. Existing secrets and data are kept on re-runs.
@@ -35,6 +40,9 @@ echo "==> packages"
 nginx_was_installed=yes; command -v nginx >/dev/null || nginx_was_installed=no
 apt-get update -qq
 apt-get install -y -qq nginx python3-venv fonts-noto-core postgresql curl openssl >/dev/null
+if [[ ${PANEL_CJK_FONTS:-} == 1 ]]; then
+  apt-get install -y -qq fonts-noto-cjk >/dev/null
+fi
 # A fresh nginx serves its welcome page on port 80; this panel doesn't need that.
 if [[ $nginx_was_installed == no ]]; then
   rm -f /etc/nginx/sites-enabled/default
@@ -57,6 +65,9 @@ chmod -R a+rX "$APP"
 
 echo "==> python environment"
 [[ -x $APP/venv/bin/python ]] || python3 -m venv "$APP/venv"
+# The package was called gpu-platform before it was renamed rigledger; both install the same files.
+"$APP/venv/bin/pip" uninstall -y -q --disable-pip-version-check gpu-platform >/dev/null 2>&1 || true
+# requirements.lock holds only what the panel runs on (the test tools are in requirements-dev.lock).
 "$APP/venv/bin/pip" install -q --no-cache-dir --disable-pip-version-check \
   -r "$APP/backend/requirements.lock"
 "$APP/venv/bin/pip" install -q --no-cache-dir --disable-pip-version-check --no-deps \
@@ -86,6 +97,12 @@ else
 fi
 chown root:gpupanel "$ENV_FILE"
 chmod 640 "$ENV_FILE"
+# The sensor agent on this machine gets only the host name it posts under, never the panel's
+# secrets (gpu-platform-agent.service). Its token goes to agent.env, from the panel's
+# "Add machine" command run on this machine.
+printf 'PANEL_URL=http://127.0.0.1:8080\nPANEL_HOST=%s\n' "$host" > /etc/gpu-platform/local-agent.env
+chown root:gpupanel /etc/gpu-platform/local-agent.env
+chmod 640 /etc/gpu-platform/local-agent.env
 
 echo "==> database"
 systemctl start postgresql
@@ -147,8 +164,11 @@ cp "$SRC"/deploy/native/gpu-platform-sync.{service,timer} \
 systemctl daemon-reload
 systemctl enable -q --now gpu-platform-sync.timer
 systemctl restart gpu-platform-sync.timer  # an update may have changed its schedule
+# Legacy: keeps carrying out a mining choice for a miner container on this machine (installs set up
+# with one before the panel dropped its mining switch). Nothing happens without docker and miners.list.
 if command -v docker >/dev/null; then systemctl enable -q --now gpu-platform-miner-control.timer; fi
-# The sync leaves the agent its token once a device exists; nothing to set up by hand.
+# The sync gives the agent its token once this machine is a device (the only one, or the Clore
+# server); the panel's "Add machine" command run here also works (it only writes agent.env).
 if command -v nvidia-smi >/dev/null || [[ -f /etc/gpu-platform/agent.env ]]; then
   systemctl enable -q --now gpu-platform-agent.timer
 fi

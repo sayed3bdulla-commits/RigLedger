@@ -55,17 +55,8 @@
 .earn-chart { block-size: 280px; min-inline-size: 0; }
 .earn-chart .recharts-surface { cursor: pointer; }
 .earn-chart-hint { margin: 6px 0 0; }
-.earn-tip {
-  min-inline-size: 160px;
-  padding: 8px 10px;
-  border: 1px solid var(--gp-line);
-  border-radius: 10px;
-  background: var(--gp-surface);
-  color: var(--gp-ink);
-  font-size: 0.75rem;
-  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 35%);
-  text-align: start;
-}
+/* The box is the UI kit's .gp-tip; only its size and contents here. */
+.earn-tip { min-inline-size: 160px; text-align: start; }
 .earn-tip-head { color: var(--gp-ink-2); }
 .earn-tip-head b { color: var(--gp-ink); }
 .earn-tip-head b[data-negative] { color: var(--gp-bad); }
@@ -229,3 +220,16 @@
 @media (prefers-reduced-motion: reduce) {
   .earn[aria-busy="true"] > * { transition: none; }
 }
+
+/* «افتح يومًا»: the chart's days by keyboard. */
+.earn-day-pick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-block-start: 8px; }
+
+/* «أجهزتك» on a phone: the machine's name stays in view while the figures scroll sideways. */
+.earn-table th[scope="row"],
+.earn-table thead th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--gp-surface);
+}
+.earn-tr:hover > th[scope="row"] { background: var(--gp-raise); }

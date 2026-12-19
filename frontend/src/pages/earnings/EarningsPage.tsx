@@ -7,14 +7,15 @@ import { useSearchParams } from "react-router-dom";
 
 import { EARNINGS_RANGES, earningsApi, type EarningsData, type EarningsRange } from "../../api/earnings";
 import { ApiError } from "../../api/client";
-import { homeApi } from "../../api/home";
+import { homeApi, POOL_KEY } from "../../api/home";
 import { intApi } from "../../api/integrations";
 import { partnersApi } from "../../api/partners";
-import { stripSource } from "../../components/EstimateTag";
 import { KpiCard } from "../../components/ui/KpiCard";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { useSeriesColor } from "../../components/ui/series";
 import type { Language } from "../../i18n";
+import { ErrorAlert } from "../../components/ui/ErrorAlert";
+import { REFRESH_MS } from "../../lib/figures";
 import { errorMessage, formatMoney, isLoss } from "../../lib/format";
 import { useSection } from "../../section";
 import { AddMachineButton } from "../devices/AddMachine";
@@ -29,9 +30,9 @@ import { MachinesPanel } from "./MachinesPanel";
 import { PerformanceChart } from "./PerformanceChart";
 import { Projections } from "./Projections";
 import { RecordsAndTools } from "./RecordsAndTools";
-import { DEFAULT_RANGE, EXPORT_FORMATS, exportHref, formatRate, n, POOL_KEY, rateIsEstimate, REFRESH_MS, type ExportFormat } from "./shared";
+import { DEFAULT_RANGE, EXPORT_FORMATS, exportHref, formatRate, n, rateIsEstimate, type ExportFormat } from "./shared";
 
-// The home view says which rates are estimates, and the machine window reads it: the same key as
+// The home view gives the machine window its day rate and modes: the same key as
 // everywhere, so one cache.
 const HOME_DAYS = 30;
 
@@ -100,9 +101,9 @@ export function EarningsPage() {
   const perDay = (total: string | undefined, days: number) => (total === undefined ? undefined : formatMoney((n(total) / days).toFixed(8), lang));
   const kpis = data?.kpis;
   const loading = !data && !earnings.error;
-  // The rate now counts a Salad machine at Salad's rate, and some mining from an entered hashrate.
-  const saladRate = !!data?.machines.some(rateIsEstimate);
-  const rateEstimate = saladRate || (!!home.data?.expected_day_estimate && (stripSource(home.data) ?? true));
+  // The rate now counts a busy Salad machine at Salad's average for its card: an estimate. (Nothing
+  // is estimated from a hashrate any more.)
+  const rateEstimate = !!data?.machines.some(rateIsEstimate);
   const fileOf = (format: ExportFormat) => exportHref(range, section, earnings.data, lang, format);
 
   return (
@@ -129,6 +130,9 @@ export function EarningsPage() {
           {t("earningsPage.scope.unknown")} <Button size="compact-sm" variant="subtle" onClick={() => pick([])}>{t("earningsPage.scope.reset")}</Button>
         </Alert>
       ) : earnings.error && <Alert color="bad" variant="light" role="alert">{errorMessage(t, earnings.error)}</Alert>}
+      {/* Said, not hidden: without these the unlisted machines, the alerts and the window's day rate go missing. */}
+      <ErrorAlert error={mon.error} title={t("earningsPage.errors.monitoring")} />
+      <ErrorAlert error={home.error} title={t("earningsPage.errors.home")} />
 
       <section className="gp-kpis earn-kpis" aria-label={t("earningsPage.kpi.strip")}>
         <KpiCard label={t("earningsPage.kpi.per_hour")} accent="blue" loading={loading} value={kpis?.per_hour ? formatRate(kpis.per_hour, lang) : null}
@@ -152,7 +156,7 @@ export function EarningsPage() {
       <Projections data={data?.projections} />
       <Consistency data={data?.consistency} onDay={setDetailDay} />
 
-      <MachinesPanel data={data} home={home.data} failed={!!earnings.error && !data} devices={filtered ? [] : devices}
+      <MachinesPanel data={data} failed={!!earnings.error && !data} devices={filtered ? [] : devices}
         colorOf={(key) => { const s = series.find((x) => x.key === key); return s ? colorFor(s.key, s.index) : undefined; }}
         onOpen={setOpenId} />
 

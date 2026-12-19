@@ -74,11 +74,11 @@ class TestCard:
         with pytest.raises(LookupError):
             partner_card.card(db, 10**9, "gpu")
 
-    def test_bhd_without_any_rate_is_refused(self, db, monkeypatch):
+    def test_local_without_any_rate_is_refused(self, db, monkeypatch):
         _p, _rig, ids = world(db)
         today_is(monkeypatch, DAY1)
-        db.execute(delete(FxRate).where(FxRate.base == "BHD"))
-        with pytest.raises(partner_price.PriceError, match="BHD"):
+        db.execute(delete(FxRate).where(FxRate.base == "LOCAL"))
+        with pytest.raises(partner_price.PriceError, match="no rate"):
             partner_price.set_price(db, CTX, ids["A"], D("0.010"), "BHD")
         assert partner_price.price_on(db, ids["A"], DAY1) is None
 

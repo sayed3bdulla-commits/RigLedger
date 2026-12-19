@@ -33,7 +33,7 @@ function card(over: Partial<PartnerCardData["electricity"]> = {}): PartnerCardDa
       { id: 8, name: "المشروع الثاني", contributed: "100.00", percent: "25.000000", net: "7.50", owed: "7.50" },
     ],
     electricity: {
-      price: null, tariff_usd_per_kwh: "0.100000000000000000", bhd_usd: "2.659574468085106383", history: [], saved_usd: "0",
+      price: null, tariff_usd_per_kwh: "0.100000000000000000", local_usd: "2.659574468085106383", history: [], saved_usd: "0",
       projects: [{ id: 7, name: "المشروع الأول", price: null, applies: "tariff" }, { id: 8, name: "المشروع الثاني", price: null, applies: "tariff" }],
       ...over,
     },
@@ -41,11 +41,11 @@ function card(over: Partial<PartnerCardData["electricity"]> = {}): PartnerCardDa
   };
 }
 
-const ALL_PRICE = { amount: "0.01600000", currency: "BHD" as const, usd_per_kwh: "0.04255319", since: "2026-11-27" };
+const ALL_PRICE = { amount: "0.01600000", currency: "LOCAL" as const, usd_per_kwh: "0.04255319", since: "2026-11-27" };
 const OWN = card({
   price: ALL_PRICE,
   projects: [{ id: 7, name: "المشروع الأول", price: ALL_PRICE, applies: "all" }, { id: 8, name: "المشروع الثاني", price: ALL_PRICE, applies: "all" }],
-  history: [{ effective_from: "2026-11-27", amount: "0.01600000", currency: "BHD", project_id: null, project: null, use_tariff: false }],
+  history: [{ effective_from: "2026-11-27", amount: "0.01600000", currency: "LOCAL", project_id: null, project: null, use_tariff: false }],
   saved_usd: "3.00000000",
 });
 /** The second project has its own price, set after the price for all. */
@@ -57,7 +57,7 @@ const PER_PROJECT = card({
   ],
   history: [
     { effective_from: "2026-11-27", amount: "0.05000000", currency: "USD", project_id: 8, project: "المشروع الثاني", use_tariff: false },
-    { effective_from: "2026-11-26", amount: "0.01600000", currency: "BHD", project_id: null, project: null, use_tariff: false },
+    { effective_from: "2026-11-26", amount: "0.01600000", currency: "LOCAL", project_id: null, project: null, use_tariff: false },
   ],
   saved_usd: "3.00000000",
 });
@@ -147,7 +147,7 @@ describe("partner card", () => {
     expect(within(dialog).getByRole("list", { name: "سجل السعر" })).toHaveTextContent(/0\.016\W* د\.ب/);
   });
 
-  it("edits the price in dinars and sends currency BHD with the action password", async () => {
+  it("edits the price in dinars and sends currency LOCAL with the action password", async () => {
     const replies: Array<{ status: number; body?: unknown }> = [{ status: 428, body: { detail: "action_password_required" } }];
     const calls = mockApi(routes("partner_manager", card(), {
       "POST /api/partners/1/electricity-price": () => replies.shift() ?? { status: 200, body: OWN },
@@ -162,7 +162,7 @@ describe("partner card", () => {
     await waitFor(() => {
       const sent = calls.filter((c) => c.method === "POST" && c.url === "/api/partners/1/electricity-price");
       expect(sent).toHaveLength(2);
-      expect(JSON.parse(sent[1].body!)).toEqual({ amount: "0.016", currency: "BHD", kind: "gpu", project_id: null });
+      expect(JSON.parse(sent[1].body!)).toEqual({ amount: "0.016", currency: "LOCAL", kind: "gpu", project_id: null });
       expect(sent[1].headers["X-Action-Password"]).toBe("act-pass");
     });
     expect(await within(dialog).findByTestId("pcard-saved")).toHaveTextContent("$3.00");
@@ -195,7 +195,7 @@ describe("partner card", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "حفظ" }));
     await waitFor(() => {
       const post = calls.find((c) => c.method === "POST" && c.url === "/api/partners/1/electricity-price");
-      expect(JSON.parse(post!.body!)).toEqual({ amount: "0.016", currency: "BHD", kind: "gpu", project_id: null });
+      expect(JSON.parse(post!.body!)).toEqual({ amount: "0.016", currency: "LOCAL", kind: "gpu", project_id: null });
     });
   });
 
@@ -285,7 +285,7 @@ describe("partner card", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "رجوع لسعر الشبكة" }));
     await waitFor(() => {
       const post = calls.find((c) => c.method === "POST" && c.url === "/api/partners/1/electricity-price");
-      expect(JSON.parse(post!.body!)).toEqual({ amount: null, currency: "BHD", kind: "gpu", project_id: null });
+      expect(JSON.parse(post!.body!)).toEqual({ amount: null, currency: "LOCAL", kind: "gpu", project_id: null });
     });
   });
 

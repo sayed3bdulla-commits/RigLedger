@@ -37,18 +37,32 @@ from app.models.common import (
 )
 
 
+def _same_as(column: str) -> Any:
+    """A row written without the amount as entered was entered in USD: it is the USD figure."""
+    def default(context: Any) -> Any:
+        return context.get_current_parameters()[column]
+    return default
+
+
 class ElectricityTariff(IdMixin, CreatedAtMixin, Base):
-    """USD per kWh from `effective_from` until the next row."""
+    """The price of a kWh from `effective_from` until the next row, as entered: `amount` in
+    `currency` (USD or the local currency). A local price is turned into USD day by day at that
+    day's rate (`services/settings.tariff_on`); `usd_per_kwh` keeps it in USD at the rate of its
+    first day, for reference only."""
 
     __tablename__ = "electricity_tariffs"
     __table_args__ = (
         CheckConstraint("usd_per_kwh >= 0", name="tariff_nonneg"),
+        CheckConstraint("amount >= 0", name="amount_nonneg"),
+        CheckConstraint("currency IN ('USD', 'LOCAL')", name="currency_known"),
         UniqueConstraint("kind", "effective_from"),
     )
 
     kind: Mapped[str] = mapped_column(String(8), server_default="gpu", default="gpu")  # or asic
     effective_from: Mapped[date] = mapped_column(Date)
     usd_per_kwh: Mapped[Decimal] = mapped_column(Rate)
+    amount: Mapped[Decimal] = mapped_column(Rate, default=_same_as("usd_per_kwh"))
+    currency: Mapped[str] = mapped_column(String(8), server_default="USD", default="USD")
     notes: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
@@ -99,6 +113,8 @@ class Expense(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "expenses"
     __table_args__ = (
         CheckConstraint("amount_usd > 0", name="amount_pos"),
+        CheckConstraint("amount > 0", name="amount_entered_pos"),
+        CheckConstraint("currency IN ('USD', 'LOCAL')", name="currency_known"),
         CheckConstraint(
             "(allocation <> 'device_only') OR device_id IS NOT NULL", name="device_only_has_device"
         ),
@@ -112,6 +128,10 @@ class Expense(IdMixin, CreatedAtMixin, Base):
     incurred_on: Mapped[date] = mapped_column(Date)
     category: Mapped[ExpenseCategory] = mapped_column(str_enum(ExpenseCategory, "expense_category"))
     description: Mapped[str] = mapped_column(Text)
+    # As entered: `amount` in `currency` (USD or the local currency); `amount_usd` is it in USD
+    # at the local rate at the end of `incurred_on`, fixed when entered.
+    amount: Mapped[Decimal] = mapped_column(UsdAmount, default=_same_as("amount_usd"))
+    currency: Mapped[str] = mapped_column(String(8), server_default="USD", default="USD")
     amount_usd: Mapped[Decimal] = mapped_column(UsdAmount)
     allocation: Mapped[ExpenseAllocation] = mapped_column(
         str_enum(ExpenseAllocation, "expense_allocation")

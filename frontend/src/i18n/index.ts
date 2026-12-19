@@ -11,6 +11,10 @@ import overviewAr from "./pages/overview.ar.json";
 import overviewEn from "./pages/overview.en.json";
 import saladAr from "./pages/salad.ar.json";
 import saladEn from "./pages/salad.en.json";
+import moneyAr from "./pages/money.ar.json";
+import moneyEn from "./pages/money.en.json";
+import machinesAr from "./pages/machines.ar.json";
+import machinesEn from "./pages/machines.en.json";
 
 export type Language = "ar" | "en";
 const STORAGE_KEY = "lang";
@@ -20,8 +24,8 @@ const STORAGE_KEY = "lang";
  *  shared pieces stay in ar.json / en.json. A root already taken is never overwritten: the main file
  *  wins and i18n.test.ts fails on the clash. */
 export const PAGE_FILES: Record<Language, Record<string, unknown>[]> = {
-  ar: [overviewAr, earningsAr, demandAr, saladAr],
-  en: [overviewEn, earningsEn, demandEn, saladEn],
+  ar: [overviewAr, earningsAr, demandAr, saladAr, moneyAr, machinesAr],
+  en: [overviewEn, earningsEn, demandEn, saladEn, moneyEn, machinesEn],
 };
 
 export function mergeRoots(base: Record<string, unknown>, parts: Record<string, unknown>[]): Record<string, unknown> {

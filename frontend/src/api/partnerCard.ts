@@ -3,7 +3,7 @@ import type { Section } from "../section";
 import { api } from "./client";
 import type { Money, TransactionKind } from "./partners";
 
-export type PriceCurrency = "USD" | "BHD";
+export type PriceCurrency = "USD" | "LOCAL";
 
 /** The statement's capital recovery (backend `project._recovery`). */
 export interface CardRecovery {
@@ -11,7 +11,7 @@ export interface CardRecovery {
   recent_net: Money; recent_days: number; avg_daily: Money; days_left: number | null;
 }
 
-/** A price per kWh as it was set, its dollars a kWh (null: a dinar price with no rate stored) and its first day. */
+/** A price per kWh as it was set, its dollars a kWh (null: a local-currency price with no rate stored) and its first day. */
 export interface CardPrice { amount: Money; currency: PriceCurrency; usd_per_kwh: Money | null; since: string }
 
 /** Where a project's price today comes from: its own price, their price for all projects, or the panel's tariff. */
@@ -37,8 +37,8 @@ export interface PartnerCardData {
     /** Each of their projects on this side: the price that applies today (null: the tariff) and where it comes from. */
     projects: { id: number; name: string; price: CardPrice | null; applies: PriceSource }[];
     tariff_usd_per_kwh: Money | null;
-    /** USD for one BHD, the latest stored rate. */
-    bhd_usd: Money | null;
+    /** USD for one unit of the local currency, the latest stored rate. */
+    local_usd: Money | null;
     /** The last one set first. `project_id` null: for all their projects. `amount: null` means the panel's tariff
      *  (all projects, or a project row with `use_tariff`) or back to their price for all projects (a project row
      *  without it) from that day. */

@@ -1,35 +1,25 @@
-"""Dashboard summary and charts; mining vs rental comparison."""
+"""The dashboard, overview and earnings pages' data, and the JSON helper the API modules share."""
 
 from __future__ import annotations
 
 from dataclasses import asdict, is_dataclass
-from datetime import date
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
 
 from app.api.deps import Principal, require
 from app.core.security import Permission
 from app.core.timeutil import utcnow
 from app.db.session import DbSession
-from app.models import Device
 from app.services import (
-    comparison,
-    dashboard,
     earnings_page,
     exports,
     home,
     overview,
-    reports,
 )
-from app.services.comparison import ComparisonError
-from app.services.reports import ReportError
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
 Viewer = Annotated[Principal, Depends(require(Permission.VIEW))]
-Preset = Literal["today", "yesterday", "last_7_days", "last_30_days", "this_month",
-                 "previous_month", "all"]
 
 
 def _json(value: Any) -> Any:
@@ -40,21 +30,6 @@ def _json(value: Any) -> Any:
     if isinstance(value, list):
         return [_json(v) for v in value]
     return exports.plain(value)
-
-
-@router.get("/dashboard/summary")
-def summary(_: Viewer, db: DbSession) -> dict[str, Any]:
-    return _json(dashboard.summary(db))
-
-
-@router.get("/dashboard/charts")
-def charts(_: Viewer, db: DbSession, preset: Preset | None = "last_30_days",
-           start: Annotated[date | None, Query(alias="from")] = None,
-           end: Annotated[date | None, Query(alias="to")] = None) -> dict[str, Any]:
-    try:
-        return _json(dashboard.charts(db, None if start and end else preset, start, end))
-    except ReportError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
 
 @router.get("/dashboard/home")
@@ -92,28 +67,3 @@ def earnings_view(_: Viewer, db: DbSession, kind: Literal["gpu", "asic"] = "gpu"
     except earnings_page.UnknownDevice as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             detail="unknown_device") from exc
-
-
-class ComparisonIn(BaseModel):
-    preset: Preset | None = "last_30_days"
-    start: date | None = None
-    end: date | None = None
-    # e.g. {"medium": {"occupancy_percent": "60"}}; values are decimal strings
-    scenarios: dict[str, dict[str, str]] | None = None
-
-
-@router.post("/comparison/{device_id}")
-def compare(device_id: int, body: ComparisonIn, _: Viewer, db: DbSession) -> dict[str, Any]:
-    """POST because it carries editable assumptions; it computes only and stores nothing."""
-    device = db.get(Device, device_id)
-    if device is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="device_not_found")
-    try:
-        first, last = reports.resolve_period(
-            db, None if body.start and body.end else body.preset, body.start, body.end)
-        return _json(comparison.compare_device(db, device, first, last, body.scenarios))
-    except (ComparisonError, ReportError) as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
-    except TypeError as exc:  # unknown assumption name
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            detail="unknown assumption") from exc

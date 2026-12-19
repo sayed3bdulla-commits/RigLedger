@@ -22,8 +22,8 @@ function overview(days = 7): ElectricityOverview {
   }));
   return {
     as_of_day: "2026-10-07", now_w: "2450", today: { kwh: "27.5", cost_usd: "2.75" },
-    month: { kwh: "40", kwh_estimated: "12.5", cost_usd: "4", income_usd: "16.25", share_pct: "24.6", cost_bhd: "1.600" },
-    projection: { kwh: "1764", usd: "176.40", bhd: "70.560" }, bhd_usd: "2.5", tariff_usd_per_kwh: "0.1",
+    month: { kwh: "40", kwh_estimated: "12.5", cost_usd: "4", income_usd: "16.25", share_pct: "24.6", cost_local: "1.600" },
+    projection: { kwh: "1764", usd: "176.40", local: "70.560" }, local_usd: "2.5", tariff_usd_per_kwh: "0.1",
     series: [{ key: A, name: "Rig-A", index: 0 }, { key: B, name: "Rig-B", index: 1 }],
     daily, period_totals: { kwh: { [A]: "20", [B]: "7.5" }, cost: { [A]: "2", [B]: "0.75" } },
     machines: [
@@ -39,7 +39,7 @@ function overview(days = 7): ElectricityOverview {
     ],
     bill_due_usd: "3.26",
     bills: [
-      { id: 41, project_id: 7, project: "Main", period_start: "2026-09-01", period_end: "2026-09-30", amount: "4.5", currency: "BHD", amount_usd: "11.925",
+      { id: 41, project_id: 7, project: "Main", period_start: "2026-09-01", period_end: "2026-09-30", amount: "4.5", currency: "LOCAL", amount_usd: "11.925",
         gap_usd: "2", panel_usd: "9.925", created_at: "2026-10-02T10:00:00Z", voided_at: null, void_reason: null,
         partners: [{ partner_id: 1, name: "Ali", percent: "75", gap_usd: "1.5" }, { partner_id: 2, name: "Badr", percent: "25", gap_usd: "0.5" }] },
     ],
@@ -82,7 +82,7 @@ describe("the electricity bill", () => {
     await userEvent.click(within(main).getByRole("button", { name: "تم الدفع" }));
     const dialog = await screen.findByRole("dialog", { name: "دفع كهرباء Main" });
     await userEvent.type(within(dialog).getByLabelText("رقم الفاتورة (اختياري)"), "INV-11");
-    await userEvent.click(within(dialog).getByRole("button", { name: "حفظ" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "تسجيل الدفعة" }));
     const isPost = (c: { method: string; url: string }) => c.method === "POST" && c.url === "/api/electricity-payments";
     await waitFor(() => expect(calls.some(isPost)).toBe(true));
     const body = JSON.parse(calls.find(isPost)!.body!);
@@ -94,7 +94,7 @@ describe("the electricity bill", () => {
   it("gives a viewer no bill window on the earnings page", async () => {
     mockApi(routes("viewer"));
     await renderApp("/earnings");
-    expect(await screen.findByRole("heading", { name: "الكهرباء هذا الشهر" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "الكهرباء منذ أول الشهر" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "إدخال فاتورة" })).not.toBeInTheDocument();
   });
 
@@ -145,10 +145,10 @@ describe("the electricity bill", () => {
   });
 
   it("enters a real bill: a preview of the gap and each ticked partner's part, then saves", async () => {
-    const preview = "/api/electricity-bills/preview?project_id=7&period_start=2026-10-01&period_end=2026-10-31&amount=30&currency=BHD&partner_ids=1&partner_ids=2";
+    const preview = "/api/electricity-bills/preview?project_id=7&period_start=2026-10-01&period_end=2026-10-31&amount=30&currency=LOCAL&partner_ids=1&partner_ids=2";
     const calls = mockApi(routes("admin", {
       [`GET ${preview}`]: ok({
-        project_id: 7, period_start: "2026-10-01", period_end: "2026-10-31", amount: "30", currency: "BHD",
+        project_id: 7, period_start: "2026-10-01", period_end: "2026-10-31", amount: "30", currency: "LOCAL",
         bill_usd: "79.5", panel_usd: "75.5", gap_usd: "4",
         partners: [{ partner_id: 1, name: "Ali", percent: "75", gap_usd: "3" }, { partner_id: 2, name: "Badr", percent: "25", gap_usd: "1", joined_after: true }],
       }),
@@ -179,15 +179,15 @@ describe("the electricity bill", () => {
     const isPost = (c: { method: string; url: string }) => c.method === "POST" && c.url === "/api/electricity-bills";
     await waitFor(() => expect(calls.some(isPost)).toBe(true));
     expect(JSON.parse(calls.find(isPost)!.body!)).toEqual({
-      project_id: 7, period_start: "2026-10-01", period_end: "2026-10-31", amount: "30", currency: "BHD", partner_ids: [1, 2],
+      project_id: 7, period_start: "2026-10-01", period_end: "2026-10-31", amount: "30", currency: "LOCAL", partner_ids: [1, 2],
     });
   });
 
   it("says who gets the remainder when the real bill is below the panel's figure", async () => {
-    const preview = "/api/electricity-bills/preview?project_id=7&period_start=2026-10-01&period_end=2026-10-31&amount=20&currency=BHD&partner_ids=1&partner_ids=2&partner_ids=3";
+    const preview = "/api/electricity-bills/preview?project_id=7&period_start=2026-10-01&period_end=2026-10-31&amount=20&currency=LOCAL&partner_ids=1&partner_ids=2&partner_ids=3";
     mockApi(routes("admin", {
       [`GET ${preview}`]: ok({
-        project_id: 7, period_start: "2026-10-01", period_end: "2026-10-31", amount: "20", currency: "BHD",
+        project_id: 7, period_start: "2026-10-01", period_end: "2026-10-31", amount: "20", currency: "LOCAL",
         bill_usd: "53", panel_usd: "60", gap_usd: "-7",
         partners: [{ partner_id: 1, name: "Ali", percent: "60", gap_usd: "-4.2" }, { partner_id: 2, name: "Badr", percent: "20", gap_usd: "-1.4" },
           { partner_id: 3, name: "Hasan", percent: "20", gap_usd: "-1.4" }],
@@ -208,10 +208,10 @@ describe("the electricity bill", () => {
   });
 
   it("shows a gap under half a cent as no gap", async () => {
-    const preview = "/api/electricity-bills/preview?project_id=7&period_start=2026-10-01&period_end=2026-10-31&amount=20&currency=BHD&partner_ids=1&partner_ids=2&partner_ids=3";
+    const preview = "/api/electricity-bills/preview?project_id=7&period_start=2026-10-01&period_end=2026-10-31&amount=20&currency=LOCAL&partner_ids=1&partner_ids=2&partner_ids=3";
     mockApi(routes("admin", {
       [`GET ${preview}`]: ok({
-        project_id: 7, period_start: "2026-10-01", period_end: "2026-10-31", amount: "20", currency: "BHD",
+        project_id: 7, period_start: "2026-10-01", period_end: "2026-10-31", amount: "20", currency: "LOCAL",
         bill_usd: "53.197", panel_usd: "53.2", gap_usd: "-0.003",
         partners: [{ partner_id: 1, name: "Ali", percent: "60", gap_usd: "-0.002" }, { partner_id: 2, name: "Badr", percent: "20", gap_usd: "-0.0005" },
           { partner_id: 3, name: "Hasan", percent: "20", gap_usd: "-0.0005" }],

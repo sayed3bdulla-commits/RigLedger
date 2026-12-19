@@ -9,13 +9,13 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
 
 import httpx
 
-from app.integrations.base import IntegrationError, request_json
+from app.integrations.base import IntegrationError, parse_decimal, request_json
 
 BASE = "https://pool.kryptex.com"
 MIN_INTERVAL = 1.5
@@ -24,13 +24,6 @@ MILLISECONDS_FROM = 100_000_000_000  # as seconds this would be the year 5138
 HASHRATE_UNIT = "H/s"  # checked against the same worker's TH/s on Kryptex's own dashboard
 
 
-def to_decimal(value: Any) -> Decimal | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        return Decimal(str(value))
-    except InvalidOperation:
-        return None
 
 
 def _from_epoch(value: float) -> datetime:
@@ -40,7 +33,7 @@ def _from_epoch(value: float) -> datetime:
 
 def hashrate_of(worker: dict[str, Any]) -> Decimal | None:
     """H/s. The live API has avg_hashrate_30m, as text, and no `hashrate` field."""
-    return to_decimal(worker.get("avg_hashrate_30m", worker.get("hashrate")))
+    return parse_decimal(worker.get("avg_hashrate_30m", worker.get("hashrate")))
 
 
 def reward_day(point: dict[str, Any]) -> date | None:

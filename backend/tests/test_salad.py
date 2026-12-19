@@ -1,6 +1,6 @@
 """Salad (salad.md): entries turned into rental revenue spread over busy hours, estimates after the
 last entry, busy hours as rental hours, and the helpers the pages read (link_source,
-machine_state, rate_now, estimate_since_last). Business day = Asia/Bahrain (UTC+3) from 00:00."""
+machine_state, rate_now). Business day = Asia/Bahrain (UTC+3) from 00:00."""
 
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
@@ -371,20 +371,20 @@ class TestMachines:
             (gone.id, OCT2, "stopped", None)]
         assert got[1]["rate_per_hour"] is None
 
-    def test_a_day_before_the_machine_or_the_books_is_refused(self, db):
+    def test_a_day_before_the_machine_is_refused_before_the_books_starts_them(self, db):
+        """SIM-02: Salad history from before the agent's first reading starts the books earlier
+        instead of being refused."""
         a = rig(db, "Commissioned", commissioned_on=OCT2)
         with pytest.raises(SaladError) as early:
             mark(db, a, OCT1)
         assert early.value.code == "before_commissioned"
         mark(db, a, OCT2)  # the books start on Oct 2
-        other = rig(db, "Other")
-        with pytest.raises(SaladError) as before:
-            mark(db, other, OCT1)
-        assert before.value.code == "before_the_books"
-        with pytest.raises(SaladError) as start:
-            enter(db, "5", local(12, 2), start_day=OCT1)
-        assert start.value.code == "before_the_books"
         assert db.scalar(select(func.min(DailyDevicePnl.day))) == OCT2
+        other = rig(db, "Other")
+        mark(db, other, OCT1)  # the books now start on Oct 1
+        assert db.scalar(select(func.min(DailyDevicePnl.day))) == OCT1
+        enter(db, "5", local(12, 2), device=other, start_day=OCT1)
+        assert sum(v for (dev, _d), v in money(db).items() if dev == other.id) == D(5)
 
     def test_one_salad_machine_id_is_one_machine_at_a_time(self, db):
         a, b = rig(db, "First"), rig(db, "Second")
@@ -585,8 +585,6 @@ class TestEstimates:
             RevenueRecord.nature == RevenueNature.ESTIMATE)).one()
         assert rec.source is RevenueSource.RENTAL_SNAPSHOT_ESTIMATE
         assert rec.source_record_id.startswith(f"salad-est:{a.id}:2026-10-02:")
-        assert salad.estimate_since_last(db, "gpu") == expected
-        assert salad.estimate_since_last(db, "asic") == 0
         day = row(db, a, OCT2)
         assert (day.rental_revenue_estimate, day.rental_revenue_actual) == (expected, 0)
 
@@ -600,7 +598,6 @@ class TestEstimates:
         enter(db, "5.4", local(10, 2))
         assert money(db, RevenueNature.ESTIMATE) == {}
         assert money(db) == {(a.id, OCT2): D("0.4")}
-        assert salad.estimate_since_last(db, "gpu") == 0
         assert row(db, a, OCT2).rental_revenue_estimate == 0
 
     def test_rebuilt_by_each_pass(self, db):

@@ -11,10 +11,10 @@ import { DECIMAL_RE, today } from "../../components/FormModal";
 import { Panel } from "../../components/ui/Panel";
 import { StatusPill } from "../../components/ui/StatusPill";
 import type { Language } from "../../i18n";
-import { errorMessage, formatCost, formatMoney, ltr } from "../../lib/format";
+import { errorMessage, formatCost, formatMoney, ltr, normalizeAmount, voidReason } from "../../lib/format";
 import { formatKwh } from "../../lib/figures";
 import { electricityPaying, PayForm, type Paying } from "../overview/PayForm";
-import { currencyCode } from "../../lib/panel";
+import { currencyCode, isLocalCode, localDecimals, localIsUsd } from "../../lib/panel";
 
 const owes = (v: string) => Number(v) >= 0.005;
 const hasGap = (v: string | null | undefined) => Math.abs(Number(v ?? 0)) >= 0.005;
@@ -81,8 +81,8 @@ export function BillPanel({ data }: { data: ElectricityOverview }) {
                     {manage && (
                       <Table.Td>
                         <Group gap={6} wrap="wrap">
-                          <Button size="xs" variant="default" disabled={!owes(e.due_usd)} onClick={() => setPaying(electricityPaying(t, { projectId: e.project_id, project: e.project, due: e.due_usd }))}>{t("pay.mark_paid")}</Button>
-                          <Button size="xs" variant="subtle" disabled={!e.partners?.length} onClick={() => setEntering(e)}>{t("electricity.page.bill_enter")}</Button>
+                          <Button size="sm" variant="default" disabled={!owes(e.due_usd)} onClick={() => setPaying(electricityPaying(t, { projectId: e.project_id, project: e.project, due: e.due_usd }))}>{t("pay.mark_paid")}</Button>
+                          <Button size="sm" variant="subtle" disabled={!e.partners?.length} onClick={() => setEntering(e)}>{t("electricity.page.bill_enter")}</Button>
                         </Group>
                       </Table.Td>
                     )}
@@ -127,11 +127,11 @@ function BillItem({ bill, manage, onVoid }: { bill: ElectricityBill; manage: boo
           {bill.project} · <span dir="ltr">{bill.period_start} – {bill.period_end}</span>
           {voided && <Badge ms={6} color="gray" variant="light">{t("electricity.page.bill_voided")}</Badge>}
         </Text>
-        {manage && !voided && <Button size="compact-xs" variant="subtle" color="bad" onClick={onVoid}>{t("electricity.page.bill_void")}</Button>}
+        {manage && !voided && <Button size="compact-sm" variant="subtle" color="bad" onClick={onVoid}>{t("electricity.page.bill_void")}</Button>}
       </Group>
       <Text size="sm" c={voided ? "dimmed" : undefined}>
-        {t("electricity.page.bill_real")}: <span className="gp-num" dir="ltr">{bill.currency === "BHD" ? `${Number(bill.amount).toFixed(3)} ${currencyCode("BHD")}` : money(bill.amount)}</span>
-        {bill.currency === "BHD" && <> · <span className="gp-num">{money(bill.amount_usd)}</span></>}
+        {t("electricity.page.bill_real")}: <span className="gp-num" dir="ltr">{isLocalCode(bill.currency) && !localIsUsd() ? `${Number(bill.amount).toFixed(localDecimals())} ${currencyCode("LOCAL")}` : money(bill.amount)}</span>
+        {isLocalCode(bill.currency) && !localIsUsd() && <> · <span className="gp-num">{money(bill.amount_usd)}</span></>}
         {!voided && bill.panel_usd !== null && <> · {t("electricity.page.bill_panel_figure")}: <span className="gp-num">{money(bill.panel_usd)}</span></>}
         {!voided && bill.gap_usd !== null && <> · {t(gapKey(bill.gap_usd))}: <b className="gp-num">{money(gapAmount(bill.gap_usd))}</b></>}
       </Text>
@@ -139,13 +139,13 @@ function BillItem({ bill, manage, onVoid }: { bill: ElectricityBill; manage: boo
         {t("electricity.page.bill_partners_col")}: {bill.partners.map((p) =>
           `${p.name ?? p.partner_id} ${percentText(p.percent)}${p.gap_usd !== null ? ` ${partnerGap(p.gap_usd)}` : ""}`).join(" · ")}
       </Text>
-      {voided && bill.void_reason && <Text size="xs" c="dimmed">{t("common.reason")}: {bill.void_reason}</Text>}
+      {voided && bill.void_reason && <Text size="xs" c="dimmed">{t("common.reason")}: {voidReason(bill.void_reason, t)}</Text>}
       {bill.not_landed && <Text size="xs" c="bad">{t("electricity.page.bill_not_landed")}</Text>}
     </article>
   );
 }
 
-/** The real bill for one project: period, amount in BHD or USD and the partners who share the gap
+/** The real bill for one project: period, amount in the local currency or USD and the partners who share the gap
  *  (all ticked by default), with what saving it would do before it is saved. */
 function BillForm({ row, onClose }: { row: BillRow; onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -156,12 +156,13 @@ function BillForm({ row, onClose }: { row: BillRow; onClose: () => void }) {
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState<BillCurrency>("BHD");
+  const [currency, setCurrency] = useState<BillCurrency>(localIsUsd() ? "USD" : "LOCAL");
   const partners = row.partners ?? [];
   const [ticked, setTicked] = useState<number[]>(partners.map((p) => p.id));
-  const bad = amount !== "" && (!DECIMAL_RE.test(amount) || Number(amount) <= 0);
+  const plain = normalizeAmount(amount); // Arabic digits, «٫» or a lone comma read as the plain number
+  const bad = amount !== "" && (!DECIMAL_RE.test(plain) || Number(plain) <= 0);
   const ready = !!from && !!to && from <= to && amount !== "" && !bad && ticked.length > 0;
-  const input: BillInput = { project_id: row.project_id, period_start: from, period_end: to, amount, currency, partner_ids: ticked };
+  const input: BillInput = { project_id: row.project_id, period_start: from, period_end: to, amount: plain, currency, partner_ids: ticked };
   const preview = useQuery({
     queryKey: ["ops", "bill-preview", input], queryFn: () => projectApi.previewBill(input), enabled: ready, retry: false,
   });
@@ -187,10 +188,10 @@ function BillForm({ row, onClose }: { row: BillRow; onClose: () => void }) {
           <Group grow align="flex-end" wrap="wrap">
             <TextInput label={t("electricity.page.bill_amount")} value={amount} onChange={(e) => setAmount(e.currentTarget.value.trim())} dir="ltr"
               inputMode="decimal" error={bad ? t("common.invalid_amount") : undefined} miw={140} />
-            <SegmentedControl aria-label={t("electricity.page.bill_currency")} value={currency} onChange={(v) => setCurrency(v as BillCurrency)}
-              data={[{ value: "BHD", label: currencyCode("BHD") }, { value: "USD", label: "USD" }]} />
+            {!localIsUsd() && <SegmentedControl aria-label={t("electricity.page.bill_currency")} value={currency} onChange={(v) => setCurrency(v as BillCurrency)}
+              data={[{ value: "LOCAL", label: currencyCode("LOCAL") }, { value: "USD", label: "USD" }]} />}
           </Group>
-          {currency === "BHD" && <Text size="xs" c="dimmed">{t("electricity.page.bill_rate_note")}</Text>}
+          {currency === "LOCAL" && !localIsUsd() && <Text size="xs" c="dimmed">{t("electricity.page.bill_rate_note")}</Text>}
           <Checkbox.Group label={t("electricity.page.bill_partners")} description={t("electricity.page.bill_partners_hint")}
             value={ticked.map(String)} onChange={(v) => setTicked(partners.filter((x) => v.includes(String(x.id))).map((x) => x.id))}>
             <Stack gap={4} mt={6}>

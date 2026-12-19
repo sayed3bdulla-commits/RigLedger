@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.core.timeutil import utcnow
 from app.models import Device, EnrollAttempt, TelemetryReading
-from app.models.common import DeviceType
+from app.models.common import DeviceStatus, DeviceType
 from app.services import audit
 from app.services import devices as device_service
 from app.services.audit import AuditContext
@@ -88,6 +88,8 @@ def new_machine(db: Session, ctx: AuditContext, name: str | None) -> tuple[Devic
     device = device_service.create_device(
         db, ctx, name=free_name(db, wanted or PLACEHOLDER), device_type=DeviceType.GPU_RIG)
     device.name_from_host = not wanted
+    # Hidden (archived) until its agent connects: a code alone adds nothing to the pages.
+    device.status, device.archived_at = DeviceStatus.ARCHIVED, utcnow()
     code = _stamp_code(device)
     db.flush()
     audit.record(db, ctx, "create", "device_enrolment", device.id, None,
@@ -136,7 +138,8 @@ def enroll(db: Session, code: str, ip: str | None, hostname: str | None) -> tupl
     device = db.scalars(
         select(Device).where(Device.enroll_code_hash == hash_secret(code)).with_for_update()
     ).first() if code else None
-    if device is None or device.archived_at is not None:
+    waiting = device is not None and device.archived_at is not None and device.enrolled_at is None
+    if device is None or (device.archived_at is not None and not waiting):
         db.add(EnrollAttempt(ip=ip, at=now, ok=False))
         db.commit()
         raise EnrolError("invalid_code")
@@ -144,6 +147,8 @@ def enroll(db: Session, code: str, ip: str | None, hostname: str | None) -> tupl
     device.agent_token_hash = hash_secret(token)
     device.enroll_code_hash = None
     device.enrolled_at = now
+    if waiting:  # its first connection: the machine shows from now on
+        device.status, device.archived_at = DeviceStatus.ACTIVE, None
     db.add(EnrollAttempt(ip=ip, at=now, ok=True))
     ctx = AuditContext(ip_address=None if ip == UNKNOWN_IP else ip, request_id="agent-enrol")
     host = (hostname or "").strip()[:255] or None

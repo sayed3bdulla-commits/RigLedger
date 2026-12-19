@@ -1,4 +1,4 @@
-import { Modal } from "@mantine/core";
+import { Alert, Modal } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { useId, type ReactNode } from "react";
@@ -7,11 +7,10 @@ import { useTranslation } from "react-i18next";
 import type { HomeView } from "../../api/home";
 import { intApi, type DeviceNow } from "../../api/integrations";
 import { useAuth } from "../../auth/AuthProvider";
-import { EstimateTag } from "../../components/EstimateTag";
 import type { Language } from "../../i18n";
-import { formatDateTime, formatMoney } from "../../lib/format";
+import { errorMessage, formatDateTime, formatMoney } from "../../lib/format";
 import type { Section } from "../../section";
-import { EditIpButton, NewCodeButton } from "./AddMachine";
+import { ArchiveButton, EditIpButton, NewCodeButton } from "./AddMachine";
 import "./machine.css";
 import { NowPill } from "./NowPill";
 import { MachineMining, useMinesSomewhere } from "./MiningParts";
@@ -63,21 +62,22 @@ function MachineDetails({ d, data, section }: { d: DeviceNow; data: HomeView | u
   const mines = useMinesSomewhere(d.id, section);
   const active = gpu ? rentals.data?.rentals.find((r) => r.status === "active" && r.device_id === d.id) : undefined;
   const perDay = data?.machine_per_day?.[String(d.id)];
-  const estimated = !!perDay && !!data?.machine_per_day_estimate?.includes(String(d.id));
-  const estimateSource = data?.machine_per_day_estimate_source?.[String(d.id)];
+  // Said, not hidden: without these the rental and the address below would just be missing.
+  const failed = (gpu ? rentals.error : machines.error) ?? null;
   // Cards are a graphics machine's only: an ASIC never lists any (the owner, round 5).
   const cards = !gpu ? [] : d.cards?.length ? d.cards : d.gpus.map((g) => g.name).filter((n): n is string => !!n);
 
   return (
     <div className="mw-body">
-      {gpu && admin && <div className="mw-actions"><NewCodeButton deviceId={d.id} name={d.name} /></div>}
+      {failed && <Alert color="bad" variant="light" role="alert">{t("machinesUi.details_failed", { reason: errorMessage(t, failed) })}</Alert>}
+      {admin && <div className="mw-actions">{gpu && <NewCodeButton deviceId={d.id} name={d.name} />}<ArchiveButton deviceId={d.id} name={d.name} /></div>}
       <dl className="mw-summary">
         <div className="mw-fact">
           <dt>{t("earningsPage.machine.now")}</dt>
           <dd><NowPill d={d} modes={data?.machine_modes} /></dd>
         </div>
         <div className="mw-fact" data-money>
-          <dt>{t("devices.col_per_day")}{estimated && <EstimateTag source={estimateSource} />}</dt>
+          <dt>{t("devices.col_per_day")}</dt>
           <dd className="gp-num">{perDay ? formatMoney(perDay, lang) : "—"}</dd>
         </div>
         {cards.length > 0 && (

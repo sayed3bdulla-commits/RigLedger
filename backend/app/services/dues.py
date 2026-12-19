@@ -3,11 +3,12 @@
 Dues fall on the 1st of every month. From the 1st, the banner says the month before's dues are
 ready and lists them as the dues page shows that month (`partner_months`, `_electricity_months`):
 each partner's due for the month (its profit, plus any late adjustment or loss taken off) and each
-project's electricity still open for the month. The first due month is FIRST_DUE_MONTH (due
-2026-12-01). The panel's first days, in October 2026, were never due on their own: they roll into
-it. A partner's line is settled once that month of theirs is paid, covered by payments that name no
-month, or a loss; a project's electricity once the month's electricity is paid (payments cover the
-oldest months first). The banner stays until every line is settled, or the owner dismisses it for
+project's electricity still open for the month. The first due month is `first_due_month`: the
+stored setting `dues_first_month` (a panel from before migration 0046 keeps its 2026-11 there),
+else the month the books start; any day on the books before it rolls into it. A partner's line
+is settled once that month of theirs is paid, covered by payments that name no month, or a loss;
+a project's electricity once the month's electricity is paid (payments cover the oldest months
+first). The banner stays until every line is settled, or the owner dismisses it for
 that month. From the 28th a one-line reminder says how many days are left to the next due date; it
 is dismissed on its own.
 
@@ -30,6 +31,7 @@ from sqlalchemy.orm import Session
 from app.core.money import ZERO
 from app.models import (
     AppSetting,
+    DailyDevicePnl,
     Partner,
     PartnerAllocation,
     PartnerTransaction,
@@ -41,20 +43,27 @@ from app.services import (
     coin_value,
     distribution,
     electricity_bill,
+    memo,
     project,
 )
 from app.services.audit import AuditContext
 
 DISMISSED = "due_banner_dismissed_"
-# The owner's first due date is 2026-12-01, for November 2026: the months before it (the panel's
-# first days, from 2026-10-30) were never due on their own, so they never show; their days count
-# in the first due month's profit and electricity.
+# The first due month, when stored (a panel from before migration 0046 keeps "2026-11" there).
+FIRST_MONTH_KEY = "dues_first_month"
+# Kept for callers that don't pass the database yet (`month_from`, `running_month`): the first
+# due month of the panel this was built for. New code calls `first_due_month(db)`.
 FIRST_DUE_MONTH = "2026-11"
+# Used instead of the books' first month when no first due month is stored (the tests pin one).
+DEFAULT_FIRST_MONTH: str | None = None
 REMIND_FROM_DAY = 28
-# The platform and withdrawal fee's default (the owner, 2026-12-01): $1.25 a month from each partner
-# from the first due month, until the owner sets the rules (see `fee_rules`).
-MONTHLY_FEE = Decimal("1.25")
-FEE_NOTE = "رسوم المنصة والسحب"
+# The platform and withdrawal fee when no rules are stored: none. (A panel from before migration
+# 0046 has its owner's $1.25 a month from 2026-11 stored as its rules.)
+MONTHLY_FEE = Decimal(0)
+# Stored codes, translated where they are shown: a fee voided because the rules changed. A fee
+# itself carries no note (its kind says what it is).
+FEE_CHANGED = "fee_changed"
+MONTH_RE = r"\d{4}-(0[1-9]|1[0-2])"
 SETTLED_BELOW = Decimal("0.005")  # a due under half a cent is nothing
 CENT = Decimal("0.01")
 # What pays a partner what they're owed: the "paid" button, or a profit payment entered by hand.
@@ -95,9 +104,28 @@ def dismiss(db: Session, ctx: AuditContext, kind: str, month: str, what: What,
                  {"value": after, "effective_from": when})
 
 
-def month_from(first: date) -> date | None:
-    """Where a due month's own figures start: its 1st, or the start of the books for the first."""
-    return None if month_key(first) <= FIRST_DUE_MONTH else first
+def first_due_month(db: Session) -> str:
+    """The first month that is due on its own (see the module's doc)."""
+    def find() -> str:
+        stored = db.scalar(
+            select(AppSetting.value).where(AppSetting.key == FIRST_MONTH_KEY)
+            .order_by(AppSetting.effective_from.desc(), AppSetting.id.desc()).limit(1))
+        if isinstance(stored, str) and re.fullmatch(MONTH_RE, stored):
+            return stored
+        if DEFAULT_FIRST_MONTH:
+            return DEFAULT_FIRST_MONTH
+        first = db.scalar(select(func.least(
+            select(func.min(DailyDevicePnl.day)).scalar_subquery(),
+            select(func.min(PartnerAllocation.day)).scalar_subquery())))
+        return month_key(first or accounting.business_today(db))
+
+    return memo.remember(db, FIRST_MONTH_KEY, find)
+
+
+def month_from(first: date, first_month: str | None = None) -> date | None:
+    """Where a due month's own figures start: its 1st, or the start of the books for the first
+    due month (`first_month`; give `first_due_month(db)`)."""
+    return None if month_key(first) <= (first_month or FIRST_DUE_MONTH) else first
 
 
 def banner(db: Session, kind: str, today: date | None = None) -> dict[str, Any]:
@@ -107,16 +135,17 @@ def banner(db: Session, kind: str, today: date | None = None) -> dict[str, Any]:
     month = month_key(first)
     hidden = set(dismissed(db, kind))
     out: dict[str, Any] = {"kind": kind, "today": today, "due": None, "reminder": None}
+    first_month = first_due_month(db)
 
     if today.day >= REMIND_FROM_DAY and f"{month_key(today)}:reminder" not in hidden:
         upcoming = _next_first(today)
         out["reminder"] = {"month": month_key(today), "due_on": upcoming,
                            "days_left": (upcoming - today).days}
 
-    if month < FIRST_DUE_MONTH or f"{month}:due" in hidden:
+    if month < first_month or f"{month}:due" in hidden:
         return out
     # The month's lines exactly as the dues page shows them.
-    months = _months(running_month(today))
+    months = _months(running_month(today, first_month), first_month)
     lines = partner_months(db, kind, today)
     names = dict(db.execute(select(Partner.id, Partner.name)).all())
     partners = []
@@ -146,7 +175,7 @@ def banner(db: Session, kind: str, today: date | None = None) -> dict[str, Any]:
         "electricity": power,
         "electricity_due_usd": sum((e["due_usd"] for e in power), ZERO),
         # Where the month's own figures start: the 1st, or the start of the books for the first.
-        "from": month_from(first),
+        "from": month_from(first, first_month),
     }
     return out
 
@@ -155,7 +184,7 @@ def banner(db: Session, kind: str, today: date | None = None) -> dict[str, Any]:
 #
 # Each month is due on its own (the owner, 2026-11-28). A partner's figure for month M is their
 # realized net on M's days plus their Clore coin price differences from sales dated in M; the
-# first due month (FIRST_DUE_MONTH) also takes in every earlier day. The figures are to the cent
+# first due month (`first_due_month`) also takes in every earlier day. The figures are to the cent
 # as the partners page rounds them (`project._due_in_cents` over the partners): each month is the
 # difference of two month-end totals in cents, and the running month ends on the page's own
 # all-time figure, so the months add up to the page's total exactly.
@@ -190,24 +219,24 @@ def month_last(key: str) -> date:
     return _next_first(month_first(key)) - timedelta(days=1)
 
 
-def _months(running: str) -> list[str]:
-    out, day = [], month_first(FIRST_DUE_MONTH)
+def _months(running: str, first_month: str | None = None) -> list[str]:
+    """The due months from the first (default: the pinned or the legacy one) to `running`."""
+    out, day = [], month_first(first_month or DEFAULT_FIRST_MONTH or FIRST_DUE_MONTH)
     while month_key(day) <= running:
         out.append(month_key(day))
         day = _next_first(day)
     return out
 
 
-def _bucket(day: date, running: str) -> str:
+def _bucket(day: date, months: list[str]) -> str:
     """The due month a day counts in: the first due month takes in the days before it."""
-    return min(max(month_key(day), FIRST_DUE_MONTH), running)
+    return min(max(month_key(day), months[0]), months[-1])
 
 
 def _figures(db: Session, kind: str, months: list[str], today: date) -> dict[str, Any]:
     """Per partner of the side: the month figures in cents (net, price difference, both), the
     page's paid and owed in cents, and per project what is owed now (unrounded), in the partners
     page's partner set and rounding."""
-    running = months[-1]
     paid_now = distribution.paid_by_project(db, today)
     # What their coins moved: each month at today's worth while open, at its payment's prices once
     # paid (services/coin_value.py).
@@ -241,7 +270,7 @@ def _figures(db: Session, kind: str, months: list[str], today: date) -> dict[str
                        PartnerAllocation.nature == DistributionNature.REALIZED)
                 .group_by(PartnerAllocation.partner_id, month_of)):
             day = month.date() if isinstance(month, datetime) else month
-            net_by[pid][_bucket(day, running)] += net
+            net_by[pid][_bucket(day, months)] += net
     for (pid, project_id, month), value in by_month.items():
         if project_id in project_ids:
             diff_by[pid][month] += value
@@ -299,12 +328,12 @@ def _payments(db: Session, project_ids: list[int], months: list[str]) -> dict[in
         mine = out[row.partner_id]
         if row.kind is WithdrawalKind.FEE:
             if row.due_month is not None:
-                mine["fees"][_bucket(row.due_month, months[-1])] += row.amount_usd
+                mine["fees"][_bucket(row.due_month, months)] += row.amount_usd
             else:
                 mine["other"] += row.amount_usd
             continue
         if row.due_month is not None:
-            key = _bucket(row.due_month, months[-1])
+            key = _bucket(row.due_month, months)
             paid = mine["months"].setdefault(key, {
                 "amount": ZERO, "parts": ZERO, "close": None, "list": {}})
             paid["amount"] += row.amount_usd
@@ -432,7 +461,7 @@ def _electricity_months(db: Session, kind: str, months: list[str], today: date
         # month paid at the figure shown is paid (the partner months are built the same way).
         raw = before = ZERO
         for key in months:
-            first = None if key == FIRST_DUE_MONTH else month_first(key)
+            first = None if key == months[0] else month_first(key)
             last = today if key == months[-1] else month_last(key)
             raw += project._money_flow(db, p.id, assets, first, last)["electricity"]  # noqa: SLF001
             raw += electricity_bill.gap_usd(db, assets, first, last)
@@ -458,20 +487,48 @@ def _shown(row: dict[str, Any]) -> bool:
     return any((row["profit_usd"], row["lines"], row["paid_usd"], row["open_usd"]))
 
 
-def running_month(today: date) -> str:
-    """The business month under way (never before the first due month)."""
-    return max(month_key(today), FIRST_DUE_MONTH)
+def running_month(today: date, first_month: str | None = None) -> str:
+    """The business month under way (never before the first due month, `first_month`; give
+    `first_due_month(db)`)."""
+    return max(month_key(today), first_month or FIRST_DUE_MONTH)
+
+
+def _months_to(db: Session, today: date) -> list[str]:
+    """Every due month from the first to the running one."""
+    first_month = first_due_month(db)
+    return _months(running_month(today, first_month), first_month)
 
 
 def partner_months(db: Session, kind: str, today: date | None = None
                    ) -> dict[int, dict[str, dict[str, Any]]]:
     """{partner: {month: their line}} for one side, oldest month first."""
     today = today or accounting.business_today(db)
-    months = _months(running_month(today))
+    months = _months_to(db, today)
     figures = _figures(db, kind, months, today)
     pays = _payments(db, figures["project_ids"], months)
+    _pending_fees(db, kind, months, figures, pays)
     return {pid: _partner_months(months, f, pays[pid])
             for pid, f in figures["partners"].items()}
+
+
+def _pending_fees(db: Session, kind: str, months: list[str], figures: dict[str, Any],
+                  pays: dict[str, Any]) -> None:
+    """Each month not paid yet shows the fee the rules give it, even before `ensure_fees` (the
+    sync pass, a payment) has written it, so a month's due never changes when it is first paid.
+    What the written fees and the page's paid count is moved by the same difference."""
+    rules = fee_rules(db, kind)
+    for pid, f in figures["partners"].items():
+        if not f["owed_by_project"]:
+            continue
+        mine = pays[pid]
+        for key in months:
+            if key != months[-1] and (mine["months"].get(key) or {}).get("close"):
+                continue  # a paid month keeps the fee it has
+            target = fee_for(_rule_for(rules, key, pid), f["months"][key]["figure"])
+            have = mine["fees"].get(key, ZERO)
+            if abs(have - target) >= SETTLED_BELOW:
+                mine["fees"][key] = target
+                f["paid"] += target - have
 
 
 def open_count(db: Session, kind: str) -> dict[str, Any]:
@@ -486,8 +543,8 @@ def monthly(db: Session, kind: str, *, electricity: bool = True) -> dict[str, An
     partner and the electricity per project, and the count and total of what is open on ended
     months (the sidebar badge)."""
     today = accounting.business_today(db)
-    running = running_month(today)
-    months = _months(running)
+    months = _months_to(db, today)
+    running = months[-1]
     lines = partner_months(db, kind, today)
     names = dict(db.execute(select(Partner.id, Partner.name)).all())
     power = _electricity_months(db, kind, months, today) if electricity else {}
@@ -497,7 +554,7 @@ def monthly(db: Session, kind: str, *, electricity: bool = True) -> dict[str, An
                     for pid in sorted(lines) if _shown(lines[pid][key])]
         blocks.append({
             "month": key, "running": key == running,
-            "from": month_from(month_first(key)), "to": month_last(key),
+            "from": month_from(month_first(key), months[0]), "to": month_last(key),
             "due_on": due_on(key), "days_left": (due_on(key) - today).days,
             "partners": partners,
             "electricity": power.get(key, []),
@@ -516,8 +573,8 @@ def monthly(db: Session, kind: str, *, electricity: bool = True) -> dict[str, An
 # The owner sets it (2026-12-01): from a month on, a default for every partner and, if wanted, one
 # per partner: a fixed amount a month, a percentage of the month's profit, or none. The rules are
 # kept in `app_settings` (FEES_KEY + side) as versions by month, so a change applies from its month
-# on and never rewrites a month before it. With none stored, the default is MONTHLY_FEE a month
-# from the first due month.
+# on and never rewrites a month before it. With none stored there is no fee (MONTHLY_FEE, 0); a
+# panel from before migration 0046 has its owner's $1.25 a month from 2026-11 stored.
 #
 # Each month's fee is a transaction (WithdrawalKind.FEE) naming its month, so every page counts it.
 # `ensure_fees` brings them in line with the rules: a month not paid yet (the running one
@@ -533,10 +590,10 @@ class FeeError(ValueError):
     pass
 
 
-def _default_rules() -> dict[str, Any]:
+def _default_rules(db: Session) -> dict[str, Any]:
     rule = ({"mode": "fixed", "value": str(MONTHLY_FEE)} if MONTHLY_FEE > 0
             else {"mode": "none", "value": "0"})
-    return {"versions": [{"from": FIRST_DUE_MONTH, "default": rule, "partners": {}}]}
+    return {"versions": [{"from": first_due_month(db), "default": rule, "partners": {}}]}
 
 
 def fee_rules(db: Session, kind: str) -> dict[str, Any]:
@@ -546,7 +603,7 @@ def fee_rules(db: Session, kind: str) -> dict[str, Any]:
         select(AppSetting).where(AppSetting.key == FEES_KEY + kind)
         .order_by(AppSetting.effective_from.desc(), AppSetting.id.desc()).limit(1)).first()
     if row is None or not isinstance(row.value, dict) or not row.value.get("versions"):
-        return _default_rules()
+        return _default_rules(db)
     return row.value
 
 
@@ -571,9 +628,9 @@ def set_fee_rules(db: Session, ctx: AuditContext, kind: str, from_month: str,
                   ) -> dict[str, Any]:
     """A new version of the rules from `from_month` on (it replaces any from that month or later),
     then every month not paid yet follows it."""
-    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", from_month or ""):
+    if not re.fullmatch(MONTH_RE, from_month or ""):
         raise FeeError("the month is YYYY-MM")
-    from_month = max(from_month, FIRST_DUE_MONTH)
+    from_month = max(from_month, first_due_month(db))
     version = {"from": from_month, "default": _clean_rule(default),
                "partners": {str(int(pid)): _clean_rule(r) for pid, r in (partners or {}).items()}}
     before = fee_rules(db, kind)
@@ -609,7 +666,7 @@ def ensure_fees(db: Session, ctx: AuditContext, kind: str, today: date | None = 
     """Brings each partner's monthly fee in line with the rules (see above). Returns how many fees
     were added, changed or voided."""
     today = today or accounting.business_today(db)
-    months = _months(running_month(today))
+    months = _months_to(db, today)
     running = months[-1]
     figures = _figures(db, kind, months, today)
     if not figures["partners"]:
@@ -627,7 +684,7 @@ def ensure_fees(db: Session, ctx: AuditContext, kind: str, today: date | None = 
             PartnerTransaction.project_id.in_(figures["project_ids"] or [-1]),
             PartnerTransaction.partner_id.in_(list(figures["partners"])))
             .order_by(PartnerTransaction.id)):
-        key = (row.partner_id, _bucket(row.due_month, running))
+        key = (row.partner_id, _bucket(row.due_month, months))
         ever.add(key)
         if row.voided_at is None:
             live[key].append(row)
@@ -651,7 +708,7 @@ def ensure_fees(db: Session, ctx: AuditContext, kind: str, today: date | None = 
                 continue
             changed += 1
             for extra in rows[1:] if target > 0 else rows:
-                distribution.void_transaction(db, ctx, extra, "الرسوم تغيّرت")
+                distribution.void_transaction(db, ctx, extra, FEE_CHANGED)
             if target <= 0:
                 continue
             if rows:
@@ -669,7 +726,7 @@ def _add_fee(db: Session, ctx: AuditContext, kind: str, pid: int, project_id: in
              amount: Decimal, today: date) -> None:
     distribution.record_transaction(
         db, ctx, partner_id=pid, project_id=project_id, amount_usd=amount,
-        kind=WithdrawalKind.FEE, occurred_on=today, notes=FEE_NOTE,
+        kind=WithdrawalKind.FEE, occurred_on=today, notes=None,
         reference=f"fee:{kind}:{key}:{pid}", due_month=month_first(key))
 
 
@@ -677,7 +734,7 @@ def fees_view(db: Session, kind: str) -> dict[str, Any]:
     """The rules with each partner of the side by name, for the settings window."""
     names = dict(db.execute(select(Partner.id, Partner.name)).all())
     today = accounting.business_today(db)
-    months = _months(running_month(today))
+    months = _months_to(db, today)
     ids = sorted(_figures(db, kind, months, today)["partners"])
     return {"kind": kind, "running": months[-1], **fee_rules(db, kind),
             "partners": [{"id": pid, "name": names.get(pid)} for pid in ids]}
@@ -704,10 +761,11 @@ def pay_month(db: Session, ctx: AuditContext, kind: str, partner_id: int, month:
     on = on or today
     if on > today:
         raise DueError("a date in the future")
-    running = running_month(today)
+    first_month = first_due_month(db)
+    running = running_month(today, first_month)
     if month > running:
         raise DueError("that month has not started")
-    if month < FIRST_DUE_MONTH:
+    if month < first_month:
         raise DueError("that month is part of the first due month")
     if month == running and amount is None:
         raise DueError("a running month is paid in part: give the amount")
@@ -719,7 +777,7 @@ def pay_month(db: Session, ctx: AuditContext, kind: str, partner_id: int, month:
     db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
                {"key": lock_key(kind, partner_id)})
     ensure_fees(db, ctx, kind, today)
-    months = _months(running)
+    months = _months(running, first_month)
     figures = _figures(db, kind, months, today)
     if partner_id not in figures["partners"]:
         raise DueError("nothing is owed to this partner on this side")
@@ -768,14 +826,19 @@ def month_view(db: Session, kind: str, month: str, statement: dict[str, Any]) ->
     owed is that month's due, with its open amount and status for «تم الدفع»; the all-time owed
     stays as `all_owed`; `month` says whether it is running and what earlier months have open."""
     today = accounting.business_today(db)
-    running = running_month(today)
+    first_month = first_due_month(db)
+    running = running_month(today, first_month)
     if month > running:
         return
     lines = partner_months(db, kind, today)
     for p in statement["partners"]:
         line = lines.get(p["id"], {}).get(month)
         p["all_owed"] = p["owed"]
-        p["owed"] = line["due_usd"] if line else ZERO
+        p["all_paid"] = p["paid"]
+        # The month's own: its due, what was paid on it and what is still open of it.
+        p["due"] = line["due_usd"] if line else ZERO
+        p["paid"] = line["paid_usd"] if line else ZERO
+        p["owed"] = line["open_usd"] if line else ZERO
         p["month"] = ({k: line[k] for k in ("due_usd", "paid_usd", "open_usd", "status",
                                              "paid_on", "payment_id", "lines", "payments",
                                              "due_on")}
@@ -785,7 +848,7 @@ def month_view(db: Session, kind: str, month: str, statement: dict[str, Any]) ->
     # dues' own cents, so net - paid is the due to the cent and the net column adds up to the
     # side's net rounded. The odd cent goes into the net (and its income), never into the due.
     books_from = db.scalar(select(func.min(PartnerAllocation.day)))
-    same_days = month != FIRST_DUE_MONTH or books_from is None or books_from >= month_first(month)
+    same_days = month != first_month or books_from is None or books_from >= month_first(month)
     mine = [(p, lines.get(p["id"], {}).get(month)) for p in statement["partners"]]
     if same_days and all(line is None or line["price_diff_usd"] == 0 for _p, line in mine):
         for p, line in mine:
@@ -796,7 +859,9 @@ def month_view(db: Session, kind: str, month: str, statement: dict[str, Any]) ->
         for key in ("net", "revenue"):
             statement["totals"][key] = sum((p[key] for p in statement["partners"]), ZERO)
     statement["totals"]["all_owed"] = statement["totals"]["owed"]
-    statement["totals"]["owed"] = sum((p["owed"] for p in statement["partners"]), ZERO)
+    statement["totals"]["all_paid"] = statement["totals"]["paid"]
+    for key in ("owed", "paid", "due"):
+        statement["totals"][key] = sum((p[key] for p in statement["partners"]), ZERO)
     if "side" in statement:
         project.reconcile(statement)  # the net column changed: what it leaves out did too
     # What the month's dues add to or take off its profit, by kind (lines of the partners shown):

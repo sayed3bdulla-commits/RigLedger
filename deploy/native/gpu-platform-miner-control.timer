@@ -1,5 +1,5 @@
 [Unit]
-Description=Apply the panel's mining choice every 30 seconds
+Description=Legacy: apply the last mining choice every 30 seconds
 
 [Timer]
 OnCalendar=*:*:0/30

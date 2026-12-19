@@ -52,7 +52,7 @@ function MissingFigures({ projects, section, onFix }: { projects: Project[]; sec
           <li key={p.id}>
             <span><b dir="auto">{p.name}</b>{" "}
               {!!p.missing?.length && t("project.incomplete_missing", { items: listText(p.missing.map((m) => t(`project.missing_${m}${section === "asic" && m === "purchase_price" ? "_asic" : ""}`)), lang) })}</span>
-            <Button size="compact-xs" variant="default" onClick={() => onFix(p)}
+            <Button size="compact-sm" variant="default" onClick={() => onFix(p)}
               aria-label={t("overviewPage.capital.fix_of", { name: p.name })}>{t("project.incomplete_fix")}</Button>
           </li>
         ))}
@@ -201,7 +201,7 @@ export function Capital({ section, manage }: { section: Section; manage: boolean
             )}
 
             {data.unassigned.length > 0 && (
-              <p className="ov-warn-line">{t("overviewPage.capital.unassigned", { names: listText(data.unassigned.map((u) => u.name), lang) })}</p>
+              <p className="ov-warn-line">{t("overviewPage.capital.unassigned", { count: data.unassigned.length, names: listText(data.unassigned.map((u) => u.name), lang) })}</p>
             )}
             {!data.has_tariff && (
               <p className="gp-hint"><Anchor component={Link} to="/settings?tab=electricity" size="sm">{t("project.set_tariff")}</Anchor></p>

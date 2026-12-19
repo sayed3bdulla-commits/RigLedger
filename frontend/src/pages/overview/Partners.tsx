@@ -70,9 +70,10 @@ export function Partners({ section, manage, unassigned, onMonths }: {
   const anyOf = (key: "fees" | "expenses") => !!data && [data.totals[key], side?.[key], data.unassigned?.[key]].some(shows);
   const hasFees = anyOf("fees");
   const hasExpenses = anyOf("expenses");
-  // On a month: what was paid of the month (its own payments and older ones covering it).
-  const paidOf = (p: Statement["partners"][number]) => (month ? p.month?.paid_usd ?? "0" : p.paid);
-  const paidTotal = !data ? "0" : month ? sumDecimals(data.partners.map(paidOf)) : data.totals.paid;
+  // On a month the server's paid / owed are already that month's (its all-time ones are all_paid /
+  // all_owed), so the row and the totals read them as they come.
+  const paidOf = (p: Statement["partners"][number]) => p.paid;
+  const paidTotal = data ? data.totals.paid : "0";
 
   // Ended months still open, oldest first, by partner.
   const open = new Map<number, OpenMonth[]>();
@@ -158,10 +159,10 @@ export function Partners({ section, manage, unassigned, onMonths }: {
                               <li key={o.month}>
                                 <span className="ov-open-badge">{monthName(o.month, lang)} <b className="gp-num" dir="ltr">{money(o.open)}</b></span>
                                 {manage && (
-                                  <Button size="compact-xs" aria-label={t("duesPage.pay_title", { name: p.name, month: monthName(o.month, lang) })}
+                                  <Button size="compact-sm" aria-label={t("duesPage.pay_title", { name: p.name, month: monthName(o.month, lang) })}
                                     onClick={() => payMonth(p.id, p.name, o)}>{t("overviewPage.partners.pay")}</Button>
                                 )}
-                                <Button size="compact-xs" variant="subtle" leftSection={<IconFileInvoice size={14} aria-hidden />}
+                                <Button size="compact-sm" variant="subtle" leftSection={<IconFileInvoice size={14} aria-hidden />}
                                   aria-label={t("invoice.button_of", { name: p.name, month: monthName(o.month, lang) })}
                                   onClick={() => setInvoice({ partnerId: p.id, name: p.name, month: o.month })}>{t("invoice.button")}</Button>
                               </li>
@@ -183,7 +184,7 @@ export function Partners({ section, manage, unassigned, onMonths }: {
                       <span className="ov-power-due">
                         <Num>{formatCost(e.due_usd, lang)}</Num>
                         {manage && (
-                          <Button size="compact-xs" variant="default"
+                          <Button size="compact-sm" variant="default"
                             aria-label={t("pay.electricity_pay_title", { name: e.project })}
                             onClick={() => setPaying(electricityPaying(t, { projectId: e.project_id, project: e.project, due: e.due_usd }))}>
                             {t("overviewPage.partners.pay")}
@@ -238,7 +239,7 @@ export function Partners({ section, manage, unassigned, onMonths }: {
             <p className="ov-adjust" aria-label={t("overviewPage.partners.adjust")}>
               <span className="gp-hint">{t("overviewPage.partners.adjust")}</span>
               {adjustments.map((k) => (
-                <span key={k}>{t(`overviewPage.partners.adj_${k}`)} <Num loss={isLoss(adjust![k])}>{n(adjust![k]) > 0 ? "+" : ""}{money(adjust![k])}</Num></span>
+                <span key={k} title={t(`overviewPage.partners.adj_${k}_hint`, { defaultValue: "" }) || undefined}>{t(`overviewPage.partners.adj_${k}`)} <Num loss={isLoss(adjust![k])}>{n(adjust![k]) > 0 ? "+" : ""}{money(adjust![k])}</Num></span>
               ))}
             </p>
           )}

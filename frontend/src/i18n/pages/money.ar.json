@@ -1,0 +1,7 @@
+{
+  "moneyUi": {
+    "currency": "العملة",
+    "reason_undone": "تراجع عن آخر عملية",
+    "reason_fee_changed": "استُبدلت بعد تغيير قواعد الرسوم"
+  }
+}

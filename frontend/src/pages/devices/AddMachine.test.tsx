@@ -64,7 +64,7 @@ describe("adding a graphics machine: one code, one command", () => {
     expect(body(calls, "/api/machines/code")).toEqual({ name: "Rig-9" });
     await userEvent.click(within(dialog).getByText("Windows"));
     expect(within(dialog).getByLabelText("أمر التثبيت")).toHaveTextContent("powershell -ExecutionPolicy Bypass");
-    expect(within(dialog).getByText(/افتح PowerShell كمسؤول/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/افتح PowerShell على الجهاز \(لا يلزم حساب مسؤول\)/)).toBeInTheDocument();
   });
 
   it("asks the action password through the app's prompt, and says nothing when it is cancelled", async () => {

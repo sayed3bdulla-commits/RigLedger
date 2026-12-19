@@ -1,49 +1,71 @@
-import { Button, Select, Table, Text, TextInput } from "@mantine/core";
+import { Button, Select, Table, Text, TextInput, VisuallyHidden } from "@mantine/core";
 import { IconKey } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { opsApi } from "../../api/operations";
-import { projectApi } from "../../api/project";
 import { useAuth } from "../../auth/AuthProvider";
 import { ChangeActionPassword } from "../../components/ActionPasswordGate";
 import { FormModal, optional, useSave } from "../../components/FormModal";
 import { Panel } from "../../components/ui/Panel";
 import { Editable } from "../../edits/EditSession";
 import type { Language } from "../../i18n";
-import { formatDateTime, localNow, trimDecimal } from "../../lib/format";
-import { currencyCode } from "../../lib/panel";
+import { formatDateTime } from "../../lib/format";
 import { InvoiceImages } from "./InvoiceImages";
+import { LocalCurrencyCard } from "./LocalCurrencyCard";
 import { UndoLast } from "./UndoLast";
 import { ErrorAlert } from "../../components/ui/ErrorAlert";
 
-const num = { fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } as const;
-
-// Editable keys and their allowed values (the backend validates again). "BHD" is the stored code of
-// the install's local currency: it shows as that currency's own code.
+// The settings that really drive something, and their allowed values (the backend validates again).
+// Display currency, display decimals, rounding policy and the sync interval are no longer offered: nothing
+// on the panel read them (the local currency card owns the currency and its places, cents round half up
+// everywhere, and the data collection runs on its own timer, shown in Quick settings). The exchange rate
+// lives in the local currency card only.
 const CHOICES: Record<string, string[] | null> = {
-  timezone: null, accounting_day_start_hour: null, display_currency: ["USD", "BHD"],
-  rounding_policy: ["half_up", "half_even", "down"], display_decimals: null,
-  sync_interval_minutes: null, loss_policy: ["allocate", "carry_forward"], raw_snapshot_retention_days: null,
+  timezone: null, accounting_day_start_hour: null, loss_policy: ["allocate", "carry_forward"], raw_snapshot_retention_days: null,
 };
-const NUMERIC = new Set(["accounting_day_start_hour", "display_decimals", "sync_interval_minutes", "raw_snapshot_retention_days"]);
-const PREFIX: Record<string, string> = { loss_policy: "lp", rounding_policy: "rp" };
+const NUMERIC = new Set(["accounting_day_start_hour", "raw_snapshot_retention_days"]);
+const PREFIX: Record<string, string> = { loss_policy: "lp" };
+
+type Choice = { value: string; label: string };
+let zones: Choice[] | null = null;
+
+/** Every time zone the browser knows, with its offset from UTC now: "Asia/Bahrain (UTC+03:00)". Worked out
+ *  once; a stored zone the list lacks is added as it is. */
+function zoneChoices(current: string): Choice[] {
+  zones ??= allZones();
+  return !current || zones.some((z) => z.value === current) ? zones : [{ value: current, label: current }, ...zones];
+}
+
+function allZones(): Choice[] {
+  const intl = Intl as typeof Intl & { supportedValuesOf?: (key: string) => string[] };
+  const names = new Set(intl.supportedValuesOf?.("timeZone") ?? []);
+  names.add("UTC");
+  const now = new Date();
+  return [...names].sort().map((zone) => {
+    let offset = "";
+    try {
+      offset = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(now)
+        .find((part) => part.type === "timeZoneName")?.value.replace("GMT", "UTC") ?? "";
+    } catch {
+      /* a zone this browser can't format: shown without its offset */
+    }
+    return { value: zone, label: offset ? `${zone.replace(/_/g, " ")} (${offset === "UTC" ? "UTC+00:00" : offset})` : zone };
+  });
+}
 
 /** «عام» (admins): undo the last action, the invoice pictures, the action password (the owner's),
- *  the versioned settings and the exchange rates. */
+ *  the local currency and the versioned settings. */
 export function GeneralTab() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language as Language;
   const isOwner = useAuth().me?.user.is_owner ?? false;
   const settings = useQuery({ queryKey: ["settings", "current"], queryFn: opsApi.settings });
   const history = useQuery({ queryKey: ["settings", "history"], queryFn: opsApi.settingsHistory });
-  const fx = useQuery({ queryKey: ["settings", "fx"], queryFn: projectApi.fxLatest });
   const [editing, setEditing] = useState<string | null>(null);
-  const [fxOpen, setFxOpen] = useState(false);
   const [actionOpen, setActionOpen] = useState(false);
-  const label = (key: string, value: unknown) =>
-    PREFIX[key] ? t(`settings.${PREFIX[key]}_${String(value)}`) : key === "display_currency" ? currencyCode(String(value)) : String(value);
+  const label = (key: string, value: unknown) => (PREFIX[key] ? t(`settings.${PREFIX[key]}_${String(value)}`) : String(value));
 
   return (
     <div className="settings-body">
@@ -58,9 +80,19 @@ export function GeneralTab() {
         </Panel>
       )}
 
+      <LocalCurrencyCard />
+
       <Panel title={t("settings.general")} hint={t("settings.versioned_hint")}>
         <ErrorAlert error={settings.error} />
         <Table.ScrollContainer minWidth={560}><Table verticalSpacing="sm" aria-label={t("settings.general")}>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>{t("settings.setting")}</Table.Th>
+              <Table.Th>{t("settings.value")}</Table.Th>
+              <Table.Th>{t("settings.in_force")}</Table.Th>
+              <Table.Th><VisuallyHidden>{t("settings.edit")}</VisuallyHidden></Table.Th>
+            </Table.Tr>
+          </Table.Thead>
           <Table.Tbody>
             {Object.keys(CHOICES).map((key) => {
               const versions = history.data?.filter((v) => v.key === key) ?? [];
@@ -74,7 +106,7 @@ export function GeneralTab() {
                     </Editable>
                   ) : label(key, settings.data[key]))}</Table.Td>
                   <Table.Td><Text size="xs" c="dimmed">{versions[0] && !versions[0].effective_from.startsWith("2000") ? `${t("common.since")} ${formatDateTime(versions[0].effective_from, lang)}` : ""}</Text></Table.Td>
-                  <Table.Td><Button size="compact-xs" variant="subtle" onClick={() => setEditing(key)}>{t("settings.edit")}</Button></Table.Td>
+                  <Table.Td><Button size="compact-sm" variant="subtle" aria-label={t("settings.edit_of", { name: t(`settings.key_${key}`) })} onClick={() => setEditing(key)}>{t("settings.edit")}</Button></Table.Td>
                 </Table.Tr>
               );
             })}
@@ -82,22 +114,7 @@ export function GeneralTab() {
         </Table></Table.ScrollContainer>
       </Panel>
 
-      <Panel title={t("settings.fx")} actions={<Button size="xs" variant="default" onClick={() => setFxOpen(true)}>{t("settings.add_fx")}</Button>}>
-        <Table.ScrollContainer minWidth={480}><Table verticalSpacing="xs" aria-label={t("settings.fx")}>
-          <Table.Tbody>
-            {fx.data?.map((r) => (
-              <Table.Tr key={r.base}>
-                <Table.Td style={num} dir="ltr" fw={600}>1 {currencyCode(r.base)} = ${trimDecimal(Number(r.rate) < 1 ? Number(r.rate).toPrecision(4) : Number(r.rate).toFixed(2))}</Table.Td>
-                <Table.Td style={num}>{formatDateTime(r.as_of, lang)}</Table.Td>
-                <Table.Td><Text size="sm" c="dimmed">{r.source === "coingecko" ? t("settings.fx_auto") : t("settings.fx_manual")}</Text></Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table></Table.ScrollContainer>
-      </Panel>
-
       <SettingForm key={editing ?? "none"} settingKey={editing} current={editing ? settings.data?.[editing] : undefined} onClose={() => setEditing(null)} />
-      <FxForm opened={fxOpen} onClose={() => setFxOpen(false)} />
       <ChangeActionPassword opened={actionOpen} onClose={() => setActionOpen(false)} />
     </div>
   );
@@ -113,33 +130,18 @@ function SettingForm({ settingKey, current, onClose }: { settingKey: string | nu
   return (
     <FormModal title={settingKey ? t(`settings.key_${settingKey}`) : ""} opened={settingKey !== null} onClose={onClose}
       error={s.error} busy={s.busy} onSubmit={() => (value.trim() ? s.save() : s.setError(t("common.required")))}>
-      {choices ? (
+      {key === "timezone" ? (
+        <Select label={t("settings.value")} value={value} allowDeselect={false} onChange={(v) => setValue(v ?? value)} searchable
+          placeholder={t("settings.tz_search")} nothingFoundMessage={t("settings.tz_none")} limit={60}
+          data={zoneChoices(value)} comboboxProps={{ withinPortal: true }} />
+      ) : choices ? (
         <Select label={t("settings.value")} value={value} allowDeselect={false} onChange={(v) => setValue(v ?? value)}
-          data={choices.map((c) => ({ value: c, label: PREFIX[key] ? t(`settings.${PREFIX[key]}_${c}`) : key === "display_currency" ? currencyCode(c) : c }))} />
+          data={choices.map((c) => ({ value: c, label: PREFIX[key] ? t(`settings.${PREFIX[key]}_${c}`) : c }))} />
       ) : (
         <TextInput label={t("settings.value")} value={value} onChange={(e) => setValue(e.currentTarget.value)} dir="ltr"
           inputMode={NUMERIC.has(key) ? "numeric" : undefined} />
       )}
       <TextInput label={t("common.reason")} value={reason} onChange={(e) => setReason(e.currentTarget.value)} maxLength={2000} />
-    </FormModal>
-  );
-}
-
-function FxForm({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { t } = useTranslation();
-  const [base, setBase] = useState("");
-  const [rate, setRate] = useState("");
-  const [asOf, setAsOf] = useState(localNow().slice(0, 16));
-  const s = useSave(() => opsApi.addFxRate({ base, quote: "USD", rate, as_of: new Date(asOf).toISOString() }), "settings",
-    () => { setRate(""); onClose(); });
-  const bad = rate !== "" && !/^\d{1,20}(\.\d{1,18})?$/.test(rate);
-  return (
-    <FormModal title={t("settings.add_fx")} opened={opened} onClose={onClose} error={s.error} busy={s.busy}
-      onSubmit={() => (!base.trim() || !rate || bad ? s.setError(t("common.required")) : s.save())}>
-      <TextInput label={t("settings.fx_base")} value={base} onChange={(e) => setBase(e.currentTarget.value.toUpperCase())} dir="ltr" placeholder="BTC" />
-      <TextInput label={t("settings.fx_rate")} value={rate} onChange={(e) => setRate(e.currentTarget.value.trim())} dir="ltr" inputMode="decimal"
-        error={bad ? t("common.invalid_amount") : undefined} />
-      <TextInput type="datetime-local" label={t("settings.fx_as_of")} value={asOf} onChange={(e) => setAsOf(e.currentTarget.value)} dir="ltr" />
     </FormModal>
   );
 }

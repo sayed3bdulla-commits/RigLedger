@@ -20,8 +20,9 @@ module adds is worked out along the path `distribution.distribute_day` takes, fr
   gone), so rented + mining + stopped = the period's days, however many cards the partner owns a
   part of. Days worked = rented + mining; active days = days with any work.
 - **Tariff:** what the partner pays per kWh in each project on the period's last day (their own
-  price, their price for all projects, or the panel's tariff), in BHD at the stored rate, and the
-  rate they effectively paid (their electricity ÷ their kWh).
+  price, their price for all projects, or the panel's tariff), in the local currency at the rate
+  stored at the period's end (services/local_currency.py), and the rate they effectively paid
+  (their electricity ÷ their kWh). Every local figure of the period uses that one rate.
 """
 
 from __future__ import annotations
@@ -33,15 +34,21 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.money import ZERO
+from app.core.money import ZERO, cents
 from app.core.timeutil import accounting_day_bounds, utcnow
 from app.models import DailyDevicePnl, Expense, Partner
 from app.models.common import ExpenseAllocation
-from app.services import accounting, distribution, ownership, partner_price, project
+from app.services import (
+    accounting,
+    distribution,
+    local_currency,
+    ownership,
+    partner_price,
+    project,
+)
 from app.services import settings as cfg_service
 
 DAY_HOURS = Decimal(24)
-CENT = Decimal("0.01")
 KWH_Q = Decimal("0.001")
 HOUR_Q = Decimal("0.01")
 PCT_Q = Decimal("0.1")
@@ -54,11 +61,20 @@ def _pct(part: Decimal, whole: Decimal) -> Decimal | None:
     return (part * 100 / whole).quantize(PCT_Q) if whole > 0 else None
 
 
-def _bhd(usd: Decimal | None, rate: Decimal | None, q: Decimal = Decimal("0.001")
-         ) -> Decimal | None:
-    if usd is None or not rate:
+def _local(db: Session, usd: Decimal | None, rate: Decimal | None, q: Decimal | None = None
+           ) -> Decimal | None:
+    """In the local currency at `rate`, to its decimals (or `q`, for a price per kWh)."""
+    return local_currency.to_local(db, usd, rate, q)
+
+
+def _tariff_local(db: Session, tariff: cfg_service.TariffDay | None, rate: Decimal | None
+                  ) -> Decimal | None:
+    """The tariff per kWh in the local currency: as entered when it was entered in it."""
+    if tariff is None:
         return None
-    return (Decimal(usd) / Decimal(rate)).quantize(q)
+    if tariff.currency == local_currency.LOCAL:
+        return tariff.amount
+    return _local(db, tariff.usd_per_kwh, rate, RATE_Q)
 
 
 def _work_hours(row: DailyDevicePnl) -> tuple[Decimal, Decimal]:
@@ -168,6 +184,7 @@ def _project_work(db: Session, partner_id: int, project_id: int, first: date, en
         **_days(hours["rental"], hours["mining"], hours["span"],
                 elapsed_days(first, end, today, today_hours)),
         "active_days": len(active),
+        "active": active,
         "hours": hours,
         "devices": sorted(devices),
         "assets": assets,
@@ -176,16 +193,18 @@ def _project_work(db: Session, partner_id: int, project_id: int, first: date, en
 
 def _price_view(db: Session, partner_id: int, project_id: int, day: date, kind: str,
                 rate: Decimal | None) -> dict[str, Any]:
-    """What they pay per kWh in this project on `day`, where it comes from, in BHD and USD."""
+    """What they pay per kWh in this project on `day`, where it comes from, in the local currency
+    and USD."""
     row, source = partner_price.applies_on(db, partner_id, day, project_id)
     if row is not None and row.amount is not None:
         usd = partner_price.in_usd(db, partner_id, day, row.amount, row.currency)
-        bhd = row.amount if row.currency == "BHD" else _bhd(row.amount, rate, RATE_Q)
+        local = (row.amount if row.currency == local_currency.LOCAL
+                 else _local(db, row.amount, rate, RATE_Q))
     else:
         tariff = cfg_service.tariff_on(db, day, kind)
         usd = tariff.usd_per_kwh if tariff else None
-        bhd = _bhd(usd, rate, RATE_Q)
-    return {"source": source, "usd_per_kwh": usd, "bhd_per_kwh": bhd}
+        local = _tariff_local(db, tariff, rate)
+    return {"source": source, "usd_per_kwh": usd, "local_per_kwh": local}
 
 
 def _expenses(db: Session, kind: str, first: date, end: date, devices: set[int],
@@ -206,10 +225,21 @@ def _expenses(db: Session, kind: str, first: date, end: date, devices: set[int],
     return out
 
 
-def partner_period(db: Session, kind: str, partner_id: int, first: date, last: date
-                   ) -> dict[str, Any]:
-    """Everything one partner's details window and invoice show for [first, last]. LookupError
-    when there is no such partner."""
+def rate_at_end(db: Session, end: date) -> Decimal | None:
+    """USD for one local unit as stored at the end of business day `end` (now, for today): a
+    period's local figures are at the rate in force when it closed, so they don't move when the
+    rate does later. A day before any stored rate takes the earliest; None: no rate at all."""
+    config = cfg_service.accounting_config(db, utcnow())
+    close = accounting_day_bounds(end, config.timezone, config.day_start_hour)[1]
+    rate = local_currency.usd_per_unit(db, min(close, utcnow()))
+    return rate if rate is not None else local_currency.earliest_rate(db)
+
+
+def partner_period(db: Session, kind: str, partner_id: int, first: date, last: date,
+                   rate: Decimal | None = None) -> dict[str, Any]:
+    """Everything one partner's details window and invoice show for [first, last]. Local figures
+    are at `rate` (a paid invoice keeps the one it was made at), else at the rate in force at the
+    period's end (`rate_at_end`). LookupError when there is no such partner."""
     partner = db.get(Partner, partner_id)
     if partner is None:
         raise LookupError("partner_not_found")
@@ -217,8 +247,7 @@ def partner_period(db: Session, kind: str, partner_id: int, first: date, last: d
     end = min(last, today)
     statement = project.partners_statement(db, kind, first, last)
     row = next((r for r in statement["partners"] if r["id"] == partner_id), None)
-    bhd = cfg_service.fx_rate_at(db, "BHD", "USD", utcnow())
-    rate = bhd.rate if bhd else None
+    rate = rate if rate is not None else rate_at_end(db, end)
     tariff = cfg_service.tariff_on(db, end, kind)
     owners = _Owners(db)
     config = cfg_service.accounting_config(db, utcnow())
@@ -230,15 +259,17 @@ def partner_period(db: Session, kind: str, partner_id: int, first: date, last: d
     projects, devices, assets = [], set(), set()
     sums = dict.fromkeys(("kwh", "rental_usd"), ZERO)
     hours = dict.fromkeys(("rental", "mining", "span"), ZERO)
+    active: set[date] = set()
     for share in row["projects"] if row else []:
         work = _project_work(db, partner_id, share["id"], first, end, owners, today,
                              today_hours)
         devices |= set(work.pop("devices"))
         assets |= work.pop("assets")
+        active |= work.pop("active")
         for key, value in work.pop("hours").items():
             hours[key] += value
         revenue = share["revenue"]
-        rental = min(max(work.pop("rental_usd"), ZERO), max(revenue, ZERO)).quantize(CENT)
+        rental = cents(min(max(work.pop("rental_usd"), ZERO), max(revenue, ZERO)))
         sums["kwh"] += work["kwh"]
         sums["rental_usd"] += rental
         electricity = share["electricity"]
@@ -249,7 +280,7 @@ def partner_period(db: Session, kind: str, partner_id: int, first: date, last: d
             "contributed": share["contributed"], "capital_usd": capitals.get(share["id"], ZERO),
             "revenue": revenue, "rental_usd": rental, "mining_usd": revenue - rental,
             "fees": share.get("fees", ZERO), "electricity": electricity,
-            "electricity_bhd": _bhd(electricity, rate),
+            "electricity_local": _local(db, electricity, rate),
             "expenses": share.get("expenses", ZERO), "net": share["net"],
             "electricity_bill": share.get("electricity_bill", ZERO),
             "owed": share["owed"], "paid_total": share["paid_total"],
@@ -257,7 +288,7 @@ def partner_period(db: Session, kind: str, partner_id: int, first: date, last: d
             **work,
             "price": _price_view(db, partner_id, share["id"], end, kind, rate),
             "effective_usd_per_kwh": effective,
-            "effective_bhd_per_kwh": _bhd(effective, rate, RATE_Q),
+            "effective_local_per_kwh": _local(db, effective, rate, RATE_Q),
         })
 
     totals = {k: row[k] if row else ZERO for k in (
@@ -274,25 +305,25 @@ def partner_period(db: Session, kind: str, partner_id: int, first: date, last: d
         "totals": {
             **totals,
             "rental_usd": rental_total, "mining_usd": totals["revenue"] - rental_total,
-            "electricity_bhd": _bhd(totals["electricity"], rate),
+            "electricity_local": _local(db, totals["electricity"], rate),
             "expenses_total": totals["fees"] + totals["electricity"] + totals["expenses"],
         },
         "electricity": {
             "kwh": kwh,
             "project_kwh": sum((p["project_kwh"] for p in projects), ZERO),
             "cost_usd": totals["electricity"],
-            "cost_bhd": _bhd(totals["electricity"], rate),
+            "cost_local": _local(db, totals["electricity"], rate),
             "tariff_usd_per_kwh": tariff.usd_per_kwh if tariff else None,
-            "tariff_bhd_per_kwh": _bhd(tariff.usd_per_kwh if tariff else None, rate, RATE_Q),
+            "tariff_local_per_kwh": _tariff_local(db, tariff, rate),
             "effective_usd_per_kwh": effective,
-            "effective_bhd_per_kwh": _bhd(effective, rate, RATE_Q),
-            "bhd_usd": rate,
+            "effective_local_per_kwh": _local(db, effective, rate, RATE_Q),
+            "local_usd": rate,
         },
         # All their projects together: each weighs by its share of machines and time observed.
         "work": {
             **_days(hours["rental"], hours["mining"], hours["span"],
                     elapsed_days(first, end, today, today_hours)),
-            "active_days": max((p["active_days"] for p in projects), default=0),
+            "active_days": len(active),  # days on which any of their projects worked
         },
         "recovery": row["recovery"] if row else project._recovery(  # noqa: SLF001
             ZERO, ZERO, ZERO, 0),

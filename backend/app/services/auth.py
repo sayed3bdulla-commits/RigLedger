@@ -29,6 +29,9 @@ UNSET: object = object()  # "argument not given" marker for optional updates
 
 # Avoid a DB write on every request: last_seen_at is refreshed at most this often.
 LAST_SEEN_RESOLUTION = timedelta(minutes=5)
+# "Stay signed in" is renewed while the device is used, but a session never outlives this many
+# days from its sign-in (or the remember period itself, if that is set longer).
+REMEMBER_MAX_DAYS = 180
 
 
 class AuthError(Exception):
@@ -74,19 +77,67 @@ def _failures_since(db: Session, since: datetime, *, username: str | None = None
     return count, oldest
 
 
+def _raise_throttled(now: datetime, oldest: datetime | None, window: timedelta) -> None:
+    retry = int(((oldest or now) + window - now).total_seconds()) + 1
+    # Clamp: never ask to wait longer than the window itself.
+    raise ThrottledError(min(max(retry, 1), int(window.total_seconds())))
+
+
 def check_throttle(db: Session, settings: Settings, username: str, ip: str | None) -> None:
+    """Per address: too many failures from one address stop it, whatever name it tries. Per name:
+    too many failures for one name stop the addresses that took part in them, but not an address
+    with no failure in the window. Otherwise anyone could keep the owner out forever by typing five
+    wrong passwords for their name every 15 minutes."""
     now = utcnow()
     window = timedelta(minutes=settings.login_window_minutes)
     since = now - window
-    checks = [(_failures_since(db, since, username=username),
-               settings.login_max_failures_per_user)]
     if ip:
-        checks.append((_failures_since(db, since, ip=ip), settings.login_max_failures_per_ip))
-    for (count, oldest), limit in checks:
-        if count >= limit:
-            retry = int(((oldest or now) + window - now).total_seconds()) + 1
-            # Clamp: never ask to wait longer than the window itself.
-            raise ThrottledError(min(max(retry, 1), int(window.total_seconds())))
+        count, oldest = _failures_since(db, since, ip=ip)
+        if count >= settings.login_max_failures_per_ip:
+            _raise_throttled(now, oldest, window)
+    count, oldest = _failures_since(db, since, username=username)
+    if count >= settings.login_max_failures_per_user and (
+            ip is None or _failures_since(db, since, ip=ip)[0] > 0):
+        _raise_throttled(now, oldest, window)
+
+
+# The same limits for a password typed by someone already signed in: the action password, or their
+# own password where a change asks for it. Each failure is a login_attempts row under a key no
+# username can be (usernames can't hold control characters), counted per account and per address.
+ACTION_PASSWORD = "action"  # noqa: S105 (a kind of check, not a password)
+OWN_PASSWORD = "own"  # noqa: S105
+_KEY_MARK = "\x01"
+
+
+def _check_key(kind: str, user_id: int) -> str:
+    return f"{_KEY_MARK}{kind}:{user_id}"
+
+
+def check_password_throttle(db: Session, settings: Settings, kind: str, user_id: int,
+                            ip: str | None) -> None:
+    """Raise ThrottledError while this account, or this address, has failed `kind` too often."""
+    now = utcnow()
+    window = timedelta(minutes=settings.login_window_minutes)
+    since = now - window
+    count, oldest = _failures_since(db, since, username=_check_key(kind, user_id))
+    if count >= settings.login_max_failures_per_user:
+        _raise_throttled(now, oldest, window)
+    if ip:
+        q = select(func.count(), func.min(LoginAttempt.attempted_at)).where(
+            LoginAttempt.attempted_at >= since, LoginAttempt.success.is_(False),
+            LoginAttempt.ip_address == ip, LoginAttempt.username.startswith(_KEY_MARK))
+        count, oldest = db.execute(q).one()
+        if count >= settings.login_max_failures_per_user * 2:
+            _raise_throttled(now, oldest, window)
+
+
+def record_password_failure(db: Session, ctx: AuditContext, kind: str, user_id: int) -> None:
+    """Count the failure and leave a trace in the audit log; committed now, because the request
+    answers with an error (which rolls back anything not committed)."""
+    db.add(LoginAttempt(username=_check_key(kind, user_id), ip_address=ctx.ip_address,
+                        success=False, attempted_at=utcnow()))
+    audit.record(db, ctx, f"{kind}_password_failed", "user", user_id)
+    db.commit()
 
 
 # ---------------------------------------------------------------- login / sessions
@@ -95,7 +146,10 @@ def check_throttle(db: Session, settings: Settings, username: str, ip: str | Non
 def login(db: Session, settings: Settings, username: str, password: str, ip: str | None,
           user_agent: str | None, request_id: str | None = None,
           remember: bool = False) -> NewSession:
-    username = normalize_username(username)
+    # No username holds a control character, so one in a sign-in is only ever a wrong name; it is
+    # replaced so a sign-in can never write under the keys the password checks count by.
+    username = "".join(ch if ord(ch) >= 32 and ord(ch) != 127 else "\ufffd"
+                       for ch in normalize_username(username))
     check_throttle(db, settings, username, ip)
 
     user = db.scalars(select(User).where(User.username == username)).one_or_none()
@@ -140,7 +194,8 @@ def resolve_session(db: Session, settings: Settings, session_token: str
     sess, user = row
     idle_limit = sess.last_seen_at + timedelta(minutes=settings.session_idle_minutes)
     idle = idle_limit <= now and not sess.remember
-    if sess.revoked_at is not None or sess.expires_at <= now or idle:
+    too_old = sess.remember and remembered_until(settings, sess) <= now
+    if sess.revoked_at is not None or sess.expires_at <= now or idle or too_old:
         return None
     if not user.is_active:
         return None
@@ -150,13 +205,23 @@ def resolve_session(db: Session, settings: Settings, session_token: str
     return sess, user
 
 
+def remembered_until(settings: Settings, sess: UserSession) -> datetime:
+    """The latest a "stay signed in" session can last, however much it is used: sign in again
+    after that."""
+    longest = timedelta(days=max(REMEMBER_MAX_DAYS, settings.session_remember_days))
+    return sess.created_at + longest
+
+
 def renew_remembered(db: Session, settings: Settings, sess: UserSession) -> None:
-    """A device in use stays signed in: the period restarts, at most once a day."""
+    """A device in use stays signed in: the period restarts, at most once a day, but never past
+    remembered_until."""
     full = timedelta(days=settings.session_remember_days)
     now = utcnow()
     if sess.remember and sess.expires_at - now < full - timedelta(days=1):
-        sess.expires_at = now + full
-        db.commit()
+        renewed = min(now + full, remembered_until(settings, sess))
+        if renewed > sess.expires_at:
+            sess.expires_at = renewed
+            db.commit()
 
 
 def csrf_token_for(settings: Settings, sess: UserSession) -> str:

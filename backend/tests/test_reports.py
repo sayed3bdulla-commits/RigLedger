@@ -105,61 +105,6 @@ class TestDailyReport:
         assert all_devices["other_expenses"] == 2 and all_devices["devices"] == 2
         assert only_rig["other_expenses"] == 0 and only_rig["devices"] == 1
 
-    def test_monthly_rollup(self, db):
-        scenario(db)
-        rep = reports.daily_rows(db, date(2026, 9, 29), date(2026, 10, 3))
-        months = reports.monthly_rows(rep)
-        assert [m["month"] for m in months] == ["2026-09", "2026-10"]
-        assert months[0]["days"] == 2 and months[0]["days_not_computed"] == 2
-        assert months[1]["net_profit_actual"] == 19
-
-    def test_monthly_change_against_previous_month(self, db):
-        scenario(db)
-        revenue(db, device(db, "Rig-Nov"), gross="25", start=local(24 * 31), end=local(24 * 32))
-        distribution.recompute_range(db, CTX, date(2026, 11, 1), date(2026, 11, 1), NOW)
-        rep = reports.daily_rows(db, date(2026, 9, 30), date(2026, 11, 1))
-        sep, oct_, nov = reports.monthly_rows(rep)
-        # a first month, or one after a month with no results at all, has nothing to compare with
-        assert (sep["previous_net"], sep["change"], sep["change_pct"]) == (None, None, None)
-        assert (oct_["previous_net"], oct_["change"], oct_["change_pct"]) == (None, None, None)
-        assert nov["net_profit_actual"] == 25 and nov["previous_net"] == 19
-        assert nov["change"] == 6 and nov["change_pct"] == D("31.6")
-        # the months are the daily rows added up
-        for m in (sep, oct_, nov):
-            days = [r for r in rep["rows"] if r["day"].strftime("%Y-%m") == m["month"]]
-            for k in ("rental_revenue_actual", "mining_revenue_actual", "electricity_cost",
-                      "other_expenses", "net_profit_actual"):
-                assert m[k] == sum((r[k] for r in days), D(0))
-        assert sum((m["net_profit_actual"] for m in (sep, oct_, nov)), D(0)) == rep["totals"][
-            "net_profit_actual"]
-
-    def test_monthly_change_after_a_loss_and_from_zero(self):
-        def month(key, net):
-            return {"day": date.fromisoformat(f"{key}-01"), "computed": True, "partners": {},
-                    **{k: D(0) for k in reports.MONEY_COLUMNS + reports.QUANTITY_COLUMNS},
-                    "net_profit_actual": D(net)}
-        rep = {"from": date(2026, 8, 1),
-               "rows": [month("2026-08", "0"), month("2026-09", "-10"), month("2026-10", "5")]}
-        aug, sep, oct_ = reports.monthly_rows(rep)
-        assert aug["change"] is None
-        assert sep["change"] == -10 and sep["change_pct"] is None  # nothing to divide by
-        assert oct_["change"] == 15 and oct_["change_pct"] == D("150.0")  # up from a loss
-
-    def test_a_month_cut_by_the_period_start_is_not_compared(self, db):
-        scenario(db)  # Oct 1: net 9, Oct 2: net 10
-        revenue(db, device(db, "Rig-Nov"), gross="25", start=local(24 * 31), end=local(24 * 32))
-        distribution.recompute_range(db, CTX, date(2026, 11, 1), date(2026, 11, 1), NOW)
-        # the default "last 30 days" shape: the period starts mid-October
-        cut = reports.daily_rows(db, date(2026, 10, 2), date(2026, 11, 1))
-        oct_, nov = reports.monthly_rows(cut)
-        assert oct_["net_profit_actual"] == 10 and nov["net_profit_actual"] == 25
-        assert (nov["previous_net"], nov["change"], nov["change_pct"]) == (None, None, None)
-        # from the 1st, October is whole and November is compared with it
-        whole = reports.monthly_rows(reports.daily_rows(db, DAY, date(2026, 11, 1)))
-        assert whole[1]["previous_net"] == 19 and whole[1]["change"] == 6
-        # "all days": the period starts where the data starts, so that first month counts
-        assert reports.monthly_rows(cut, whole_first_month=True)[1]["change"] == 15
-
     def test_total_electricity_share_comes_from_the_backend(self):
         assert reports.electricity_pct(D("2.5"), D("20")) == D("12.5")
         assert reports.electricity_pct(D("1"), D("3")) == D("33.3")
@@ -305,7 +250,7 @@ class TestApi:
             )
             s.commit()
 
-    def test_daily_monthly_day_and_exports(self, api):
+    def test_day_and_exports(self, api):
         csrf = logged_in(api, "pm", Role.PARTNER_MANAGER)
         self.seed(api)
         api.client.post(
@@ -314,17 +259,15 @@ class TestApi:
             headers={"X-CSRF-Token": csrf},
         )
         c = api.client
-        daily = c.get("/api/reports/daily?from=2026-10-01&to=2026-10-02").json()
+        with api.session() as s:
+            daily = exports.plain(reports.daily_rows(s, DAY, date(2026, 10, 2)))
         assert [r["computed"] for r in daily["rows"]] == [True, False]
         assert D(daily["rows"][0]["net_profit_actual"]) == 5
         assert isinstance(daily["rows"][0]["net_profit_actual"], str)
-        assert "E-" not in str(daily)  # plain decimal notation in JSON too
+        assert "E-" not in str(daily)  # plain decimal notation
         (machine,) = daily["machines"]
         assert machine["name"] == "Rig-API" and D(machine["net_profit_actual"]) == 5
         assert machine["days"] == 1 and D(daily["shared_costs"]) == 0
-        monthly = c.get("/api/reports/monthly?from=2026-10-01&to=2026-10-02").json()
-        assert monthly["rows"][0]["month"] == "2026-10"
-        assert monthly["rows"][0]["change"] is None
         assert c.get("/api/reports/day/2026-10-01").json()["devices"][0]["device_name"] == "Rig-API"
         for fmt, magic in (("csv", b"\xef\xbb\xbf"), ("xlsx", b"PK"), ("pdf", b"%PDF")):
             r = c.get(
@@ -333,11 +276,18 @@ class TestApi:
             assert r.status_code == 200 and r.content.startswith(magic), fmt
             assert "attachment" in r.headers["content-disposition"]
 
+    def test_the_old_report_tables_are_gone(self, api):
+        logged_in(api, "v", Role.VIEWER)
+        for path in ("/api/reports/daily", "/api/reports/monthly", "/api/reports/all-time",
+                     "/api/accounting/daily", "/api/accounting/allocations"):
+            assert api.client.get(path).status_code == 404, path
+
     def test_preset_and_errors(self, api):
         logged_in(api, "v", Role.VIEWER)
-        assert api.client.get("/api/reports/daily?preset=last_7_days").json()["rows"].__len__() == 7
-        assert api.client.get("/api/reports/daily").status_code == 422
-        assert api.client.get("/api/reports/daily?preset=forever").status_code == 422
+        r = api.client.get("/api/reports/daily/export?preset=last_7_days&format=csv")
+        assert r.status_code == 200 and len(r.content.decode("utf-8-sig").splitlines()) >= 8
+        assert api.client.get("/api/reports/daily/export").status_code == 422
+        assert api.client.get("/api/reports/daily/export?preset=forever").status_code == 422
 
     def test_requires_login(self, api):
-        assert api.client.get("/api/reports/daily?preset=today").status_code == 401
+        assert api.client.get("/api/reports/daily/export?preset=today").status_code == 401

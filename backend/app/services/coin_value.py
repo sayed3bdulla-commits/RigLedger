@@ -26,7 +26,6 @@ transaction (`ledger`).
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -233,24 +232,6 @@ def value_of(row: DailyDevicePnl, column: str) -> Decimal:
     return getattr(row, VALUE_NOW.get(column, column))
 
 
-def coin_summary(db: Session, rows: list[DailyDevicePnl], part: Callable[[Any], Decimal]
-                 ) -> dict[str, Any]:
-    """{coins: {coin: amount}, price_change: $, prices: {coin: today}} over some machine-days,
-    each counted at `part(row)` (a project's part of a shared machine)."""
-    book = ledger(db)
-    coins: dict[str, Decimal] = defaultdict(Decimal)
-    change = ZERO
-    for row in rows:
-        d = book.row_delta(row)
-        share = part(row)
-        change += d.total * share
-        for c, v in d.coins.items():
-            coins[c] += v * share
-    return {"coins": {c: v for c, v in sorted(coins.items()) if v},
-            "price_change": change,
-            "prices": {c: book.prices.get(c) for c in sorted(coins) if coins[c]}}
-
-
 # ---------------------------------------------------------------- what partners are owed
 
 def month_prices(db: Session) -> dict[str, Any]:
@@ -311,7 +292,7 @@ def price_changes(db: Session, *, by_month: bool = False
     if by_month in book.changes:
         return book.changes[by_month]
     # Both answers from one pass over the arrivals, added up in the same order as before.
-    running = dues.running_month(accounting.business_today(db))
+    months = dues._months_to(db, accounting.business_today(db))  # noqa: SLF001
     locks = _locks(db)
     sides = dict(db.execute(select(Project.id, Project.kind)).all())
     units, booked = wallet_shares.arrivals(db, mined=True, by_day=True)
@@ -327,7 +308,7 @@ def price_changes(db: Session, *, by_month: bool = False
     for (partner_id, project_id, currency, day), amount in units.items():
         if partner_id is None or currency == "USD":
             continue
-        month = dues._bucket(day, running)  # noqa: SLF001
+        month = dues._bucket(day, months)  # noqa: SLF001
         lock = settled_by(partner_id, sides.get(project_id), month, day)
         if lock is None:
             value = book.unit_values(currency).get(day)
@@ -346,7 +327,7 @@ def price_changes(db: Session, *, by_month: bool = False
             select(WalletSalePart, WalletSale).join(WalletSale)
             .where(WalletSale.voided_at.is_(None), WalletSale.old_rule.is_(True),
                    WalletSalePart.partner_id.is_not(None))):
-        month = dues._bucket(sale.sold_on, running)  # noqa: SLF001
+        month = dues._bucket(sale.sold_on, months)  # noqa: SLF001
         monthly[(part.partner_id, part.project_id, month)] += part.proceeds_usd - part.book_usd
         total[(part.partner_id, part.project_id)] += part.proceeds_usd - part.book_usd
     book.changes[True], book.changes[False] = dict(monthly), dict(total)

@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { ConsistencyDay, EarningsData } from "../../api/earnings";
 import { Panel } from "../../components/ui/Panel";
 import type { Language } from "../../i18n";
-import { formatDay, formatMoney, isLoss } from "../../lib/format";
+import { formatDay, formatMoney, isLoss, locale } from "../../lib/format";
 
 /** Ten days to a row (three rows); five on a phone, so each cell keeps room for its amount. */
 const COLUMNS = 10;
@@ -28,12 +28,15 @@ export function cellOf(net: string | null, maxGain: number, maxLoss: number): { 
 /** A day's net for the grid: none when the server says the day is empty, whatever it sends. */
 const netOf = (d: ConsistencyDay) => (d.state === "empty" ? null : d.net);
 
-/** The label on top of a cell: "Nov 19" in English, «19 نوف» in Arabic (short month names of the
- *  page's words; Intl has no short Arabic months). */
-export function cellDate(day: string, months: string[], lang: Language): string {
+/** The label on top of a cell: day and short month in the order of the panel's locale ("19 Nov" in
+ *  en-GB, "Nov 19" in en-US, «19 نوف» in Arabic), with the page's own short month names (Intl has no
+ *  short Arabic months). */
+export function cellDate(day: string, months: string[], lang: Language, loc = locale(lang)): string {
   const d = Number(day.slice(8, 10));
   const m = months[Number(day.slice(5, 7)) - 1] ?? "";
-  return lang === "ar" ? `${d} ${m}` : `${m} ${d}`;
+  const parts = new Intl.DateTimeFormat(loc, { day: "numeric", month: "short", timeZone: "UTC" })
+    .formatToParts(new Date(`${day.slice(0, 10)}T00:00:00Z`)).map((p) => p.type);
+  return parts.indexOf("day") < parts.indexOf("month") ? `${d} ${m}` : `${m} ${d}`;
 }
 
 /** «انتظام الأرباح · 30 يوم»: the best day, the average recorded day and the days with a profit,

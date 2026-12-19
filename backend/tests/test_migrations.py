@@ -2,6 +2,7 @@
 reference data (platforms, NVIDIA catalog, default settings)."""
 
 from decimal import Decimal
+from decimal import Decimal as D
 from types import SimpleNamespace
 
 import pytest
@@ -83,8 +84,8 @@ class TestSeed:
         assert settings["rounding_policy"] == "half_up"
         assert settings["sync_interval_minutes"] == 60
 
-    def test_bhd_peg_rate(self, db):
-        fx = db.scalars(select(FxRate).where(FxRate.base == "BHD")).one()
+    def test_local_currency_peg_rate(self, db):
+        fx = db.scalars(select(FxRate).where(FxRate.base == "LOCAL")).one()
         assert fx.quote == "USD"
         assert abs(fx.rate * Decimal("0.376") - 1) < Decimal("1e-15")
 
@@ -302,12 +303,172 @@ def _seed_migration():
 
 
 def test_new_install_timezone_follows_default_timezone(monkeypatch):
-    """Anyone's install starts in their own timezone; without DEFAULT_TIMEZONE, the old default."""
+    """Anyone's install starts in their own timezone; without DEFAULT_TIMEZONE, UTC."""
     seed = _seed_migration()
     monkeypatch.setenv("DEFAULT_TIMEZONE", "America/New_York")
     assert seed.first_timezone() == "America/New_York"
     monkeypatch.delenv("DEFAULT_TIMEZONE")
-    assert seed.first_timezone() == "Asia/Bahrain"
+    assert seed.first_timezone() == "UTC"
     monkeypatch.setenv("DEFAULT_TIMEZONE", "Mars/Olympus")
     with pytest.raises(Exception):  # noqa: B017 - zoneinfo raises a few kinds
         seed.first_timezone()
+
+
+def test_0045_turns_bhd_into_local_without_moving_a_number(db_url, migrated_engine):
+    """The owner's panel upgrades with every amount and rate the same: 'BHD' becomes 'LOCAL' in
+    every currency column and fx row, the currency setting is the Bahraini dinar, a saved
+    invoice's figures take the new names; the downgrade gives all of it back."""
+    import json
+
+    cfg = alembic_config(db_url)
+    command.downgrade(cfg, "0044")
+    with migrated_engine.begin() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM fx_rates WHERE base = 'LOCAL'")) == 0
+        partner = conn.scalar(text(
+            "INSERT INTO partners (code, name) VALUES ('MIG45', 'Mig 45') RETURNING id"))
+        proj = conn.scalar(text(
+            "INSERT INTO projects (name, kind) VALUES ('Mig 45', 'gpu') RETURNING id"))
+        rate = conn.scalar(text(
+            "INSERT INTO fx_rates (base, quote, rate, as_of, source) VALUES ('BHD', 'USD',"
+            " 2.659574468085106383, TIMESTAMPTZ '2026-11-05 00:00:00+00', 'mig45')"
+            " RETURNING id"))
+        price = conn.scalar(text(
+            "INSERT INTO partner_electricity_prices (partner_id, effective_from, amount,"
+            " currency) VALUES (:p, DATE '2026-11-01', 0.016, 'BHD') RETURNING id"),
+            {"p": partner})
+        bill = conn.scalar(text(
+            "INSERT INTO electricity_bills (project_id, period_start, period_end, amount,"
+            " currency, amount_usd) VALUES (:j, DATE '2026-11-01', DATE '2026-11-30', 12.345,"
+            " 'BHD', 32.83244681) RETURNING id"), {"j": proj})
+        sale = conn.scalar(text(
+            "INSERT INTO wallet_sales (sold_on, amount, currency, usd_amount, market_usd)"
+            " VALUES (DATE '2026-11-10', 2.256, 'BHD', 6, 6) RETURNING id"))
+        conn.execute(text("UPDATE app_settings SET value = '\"BHD\"'::jsonb"
+                          " WHERE key = 'display_currency'"))
+        data = {"money": {"net_usd": "10", "net_bhd": "3.760", "fixed_fee_bhd": None},
+                "paid": {"usd": "10", "bhd": "3.760"},
+                "electricity": {"cost_bhd": "1.000", "bhd_usd": "2.65",
+                                "tariff_bhd_per_kwh": "0.016"},
+                "projects": [{"electricity_bhd": "1.000", "price": {"bhd_per_kwh": "0.016"}}],
+                "bills": [{"currency": "BHD", "amount": "12.345"}]}
+        inv = conn.scalar(text(
+            "INSERT INTO partner_invoices (kind, partner_id, number, period_start, period_end,"
+            " issued_on, data) VALUES ('gpu', :p, 'MIG-45', DATE '2026-11-01',"
+            " DATE '2026-12-01', DATE '2026-12-01', CAST(:d AS jsonb)) RETURNING id"),
+            {"p": partner, "d": json.dumps(data)})
+
+    def stored():
+        with migrated_engine.connect() as conn:
+            return {
+                "rate": conn.execute(text("SELECT base, rate FROM fx_rates WHERE id = :i"),
+                                     {"i": rate}).one(),
+                "price": conn.execute(text("SELECT currency, amount FROM"
+                                           " partner_electricity_prices WHERE id = :i"),
+                                      {"i": price}).one(),
+                "bill": conn.execute(text("SELECT currency, amount, amount_usd FROM"
+                                          " electricity_bills WHERE id = :i"), {"i": bill}).one(),
+                "sale": conn.execute(text("SELECT currency, amount, usd_amount FROM wallet_sales"
+                                          " WHERE id = :i"), {"i": sale}).one(),
+                "display": conn.scalar(text("SELECT value FROM app_settings"
+                                            " WHERE key = 'display_currency'")),
+                "currency": conn.scalar(text("SELECT value FROM app_settings"
+                                             " WHERE key = 'local_currency'")),
+                "auto": conn.scalar(text("SELECT value FROM app_settings"
+                                         " WHERE key = 'local_currency_auto_rate'")),
+                "invoice": conn.scalar(text("SELECT data FROM partner_invoices WHERE id = :i"),
+                                       {"i": inv}),
+                "peg": conn.scalar(text("SELECT base FROM fx_rates"
+                                        " WHERE source = 'manual:peg_0.376'")),
+            }
+
+    try:
+        before = stored()
+        command.upgrade(cfg, "0045")
+        up = stored()
+        assert up["rate"] == ("LOCAL", before["rate"][1])
+        assert up["price"] == ("LOCAL", D("0.01600000"))
+        assert up["bill"] == ("LOCAL", D("12.34500000"), D("32.83244681"))
+        assert up["sale"] == ("LOCAL", D("2.25600000"), D("6.00000000"))
+        assert up["display"] == "LOCAL" and up["peg"] == "LOCAL"
+        assert up["currency"]["code"] == "BHD" and up["currency"]["decimals"] == 3
+        assert up["currency"]["symbol_ar"] == "د.ب" and up["currency"]["subunit_en"] == "fils"
+        assert up["auto"] is False
+        assert up["invoice"] == {
+            "money": {"net_usd": "10", "net_local": "3.760", "fixed_fee_local": None},
+            "paid": {"usd": "10", "local": "3.760"},
+            "electricity": {"cost_local": "1.000", "local_usd": "2.65",
+                            "tariff_local_per_kwh": "0.016"},
+            "projects": [{"electricity_local": "1.000", "price": {"local_per_kwh": "0.016"}}],
+            "bills": [{"currency": "LOCAL", "amount": "12.345"}]}
+        with migrated_engine.connect() as conn:
+            for table in ("partner_electricity_prices", "electricity_bills"):
+                with pytest.raises(Exception):  # noqa: B017 - the CHECK refuses BHD now
+                    with conn.begin():
+                        conn.execute(text(f"UPDATE {table} SET currency = 'BHD'"))  # noqa: S608
+        command.downgrade(cfg, "0044")
+        assert stored() | {"currency": None, "auto": None} == before | {
+            "currency": None, "auto": None}
+        with migrated_engine.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM app_settings"
+                                    " WHERE key LIKE 'local_currency%'")) == 0
+            assert conn.scalar(text("SELECT count(*) FROM fx_rates WHERE base = 'LOCAL'")) == 0
+    finally:
+        with migrated_engine.begin() as conn:
+            conn.execute(text("DELETE FROM partner_invoices WHERE number = 'MIG-45'"))
+            conn.execute(text("DELETE FROM wallet_sales WHERE id = :i"), {"i": sale})
+            conn.execute(text("DELETE FROM electricity_bills WHERE id = :i"), {"i": bill})
+            conn.execute(text("DELETE FROM partner_electricity_prices WHERE id = :i"),
+                         {"i": price})
+            conn.execute(text("DELETE FROM fx_rates WHERE id = :i"), {"i": rate})
+            conn.execute(text("DELETE FROM projects WHERE name = 'Mig 45'"))
+            conn.execute(text("DELETE FROM partners WHERE code = 'MIG45'"))
+            conn.execute(text("UPDATE app_settings SET value = '\"USD\"'::jsonb"
+                              " WHERE key = 'display_currency'"))
+        command.upgrade(cfg, "head")
+
+
+class TestNewInstallCurrency:
+    """0045 on an empty database (a new install): the env's currency without the dinar's peg, or
+    US dollars only; a panel already holding dinars keeps them and the peg (test above)."""
+
+    def _upgrade_empty(self, db_url, migrated_engine, monkeypatch, code):
+        from app.core.config import get_settings
+
+        cfg = alembic_config(db_url)
+        command.downgrade(cfg, "0044")
+        if code is None:
+            monkeypatch.delenv("LOCAL_CURRENCY", raising=False)
+        else:
+            monkeypatch.setenv("LOCAL_CURRENCY", code)
+        get_settings.cache_clear()
+        try:
+            command.upgrade(cfg, "0045")
+            with migrated_engine.connect() as conn:
+                return (conn.scalar(text("SELECT value FROM app_settings"
+                                         " WHERE key = 'local_currency'")),
+                        conn.execute(text("SELECT rate, source FROM fx_rates"
+                                          " WHERE base = 'LOCAL'")).all())
+        finally:
+            command.downgrade(cfg, "0044")
+            monkeypatch.undo()
+            get_settings.cache_clear()
+            command.upgrade(cfg, "head")
+
+    def test_an_env_currency_gets_no_dinar_peg(self, db_url, migrated_engine, monkeypatch):
+        currency, rates = self._upgrade_empty(db_url, migrated_engine, monkeypatch, "EUR")
+        assert currency["code"] == "EUR" and currency["decimals"] == 2
+        assert rates == []  # a 100 EUR bill must not be read as 265.96 USD
+
+    def test_no_env_currency_is_dollars_only(self, db_url, migrated_engine, monkeypatch):
+        currency, rates = self._upgrade_empty(db_url, migrated_engine, monkeypatch, None)
+        assert currency["code"] == "USD" and rates == []
+
+    def test_dinars_from_the_env_keep_their_peg(self, db_url, migrated_engine, monkeypatch):
+        currency, rates = self._upgrade_empty(db_url, migrated_engine, monkeypatch, "BHD")
+        assert currency["code"] == "BHD" and currency["subunit_en"] == "fils"
+        assert [s for _r, s in rates] == ["manual:peg_0.376"]
+
+    def test_back_on_the_test_install(self, db):
+        """The session database is the dinar install again after the tests above."""
+        assert db.scalars(select(FxRate).where(FxRate.base == "LOCAL")).one().source == (
+            "manual:peg_0.376")

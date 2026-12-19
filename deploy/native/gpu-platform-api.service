@@ -1,5 +1,5 @@
 [Unit]
-Description=GPU platform API
+Description=RigLedger panel API
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
 
@@ -13,12 +13,29 @@ Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 ExecStart=/opt/gpu-platform/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
 Restart=always
 RestartSec=3
-# The panel shares this machine with mining and rentals.
+# The panel may share this machine with mining and rentals.
 MemoryMax=512M
+# Sandboxing (systemd.exec(5)). Conservative: a call outside the filter fails with EPERM rather
+# than killing the process, and AF_NETLINK stays allowed for name resolution.
 NoNewPrivileges=true
 PrivateTmp=true
+PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

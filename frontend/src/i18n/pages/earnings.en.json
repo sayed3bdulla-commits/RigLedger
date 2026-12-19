@@ -10,6 +10,10 @@
       "pdf": "PDF"
     },
     "pool": "Shared costs",
+    "errors": {
+      "monitoring": "Machine readings and alerts couldn't be loaded; some machines and alerts may be missing.",
+      "home": "The machines' day rates couldn't be loaded."
+    },
     "scope": {
       "label": "Machines",
       "all": "All machines ({{count}})",
@@ -51,12 +55,17 @@
       "gross": "Before electricity",
       "net": "After electricity",
       "total": "Shown total",
-      "days": "{{count}} days",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
       "pick": "Pick one machine or more",
       "empty": "No earnings recorded in this period.",
-      "combined_legend": "Sum of {{count}} machines",
-      "day_hint": "Click a day for its details.",
-      "aria": "{{count}} machines day by day, total {{amount}}"
+      "combined_legend_one": "Sum of {{count}} machine",
+      "combined_legend_other": "Sum of {{count}} machines",
+      "day_hint": "Click a day for its details, or pick one below.",
+      "pick_day": "Day",
+      "open_day": "Open the day",
+      "aria_one": "{{count}} machine day by day, total {{amount}}",
+      "aria_other": "{{count}} machines day by day, total {{amount}}"
     },
     "proj": {
       "eyebrow": "Projections",
@@ -70,7 +79,8 @@
       "year": "Year",
       "gross": "Before electricity {{amount}}",
       "hint_current": "If every machine keeps doing what it does now.",
-      "hint_recent": "Average of the last {{count}} complete days.",
+      "hint_recent_one": "Average of the last complete day.",
+      "hint_recent_other": "Average of the last {{count}} complete days.",
       "hint_recent_none": "No complete days yet."
     },
     "cons": {
@@ -105,7 +115,7 @@
     "table": {
       "eyebrow": "Machines",
       "title": "Your machines",
-      "hint": "Electricity, net and uptime over the last 30 days.",
+      "hint": "Electricity, net and uptime over the last 30 days (not the calendar month).",
       "machine": "Machine",
       "source": "Source",
       "state": "State",
@@ -113,22 +123,23 @@
       "d1": "24 hours",
       "d7": "7 days",
       "d30": "30 days",
-      "electricity": "Electricity",
-      "net": "Net",
-      "uptime": "Uptime",
+      "electricity": "Electricity, 30 days",
+      "net": "Net, 30 days",
+      "uptime": "Uptime, 30 days",
       "sort": "Sort by {{name}}",
       "none": "No machines yet.",
       "waiting": "Waiting for its first reading"
     },
     "elec": {
       "eyebrow": "Electricity",
-      "title": "Electricity this month",
+      "title": "Electricity since the 1st of the month",
       "kwh": "Use",
       "cost": "Cost",
       "due": "Bill still due",
       "enter": "Enter a bill",
       "modal": "Electricity bill",
       "tariff": "Tariff {{price}} per {{unit}}",
+      "tariff_local": "Tariff {{price}} {{unit}} ({{usd}})",
       "no_tariff": "No tariff for this side, so no cost is computed.",
       "due_side": "Bill still due (whole side)"
     },

@@ -1,7 +1,11 @@
-# Production stack. Secrets come from .env (see scripts/setup-env.sh).
-# Only the web container is published, and only on loopback: HTTPS and public access are added
-# in front of it (a reverse proxy or a tunnel such as Tailscale Funnel; see README.md).
+# Production stack. Settings and secrets come from .env (scripts/setup-env.sh writes one; every
+# variable is listed in .env.example). Only the web container is published, and only on loopback:
+# HTTPS and public access are added in front of it (a reverse proxy or a tunnel; see docs/INSTALL.md).
 # The database has no port.
+#
+# Services: db, migrate (runs the migrations once), api, worker (reads the platforms every 15 minutes
+# and the ASICs on the network every minute) and web (nginx: the app, /api/ and /agent/).
+# Backups are not part of this stack: see docs/INSTALL.md ("Backups").
 name: gpu-platform
 
 x-logging: &logging
@@ -10,25 +14,24 @@ x-logging: &logging
     max-size: "10m"
     max-file: "3"
 
+# The api, migrate and worker containers read every variable in .env; these few are fixed or
+# computed here and win over .env.
 x-api-env: &api-env
   APP_ENV: production
   SECRET_KEY: ${SECRET_KEY:?run scripts/setup-env.sh first}
   DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-gpu}:${POSTGRES_PASSWORD:?run scripts/setup-env.sh first}@db:5432/${POSTGRES_DB:-gpu}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?run scripts/setup-env.sh first}
   ALLOWED_HOSTS: ${ALLOWED_HOSTS:?run scripts/setup-env.sh first}
-  CORS_ORIGINS: ${CORS_ORIGINS:-}
-  DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Bahrain}
   ENABLE_API_DOCS: "false"
-  CLORE_API_KEY: ${CLORE_API_KEY:-}
-  KRYPTEX_ADDRESSES: ${KRYPTEX_ADDRESSES:-}
-  MARKET_ENABLED: ${MARKET_ENABLED:-true}
-  # The local currency beside USD (see .env.example); unset keeps BHD.
-  LOCAL_CURRENCY: ${LOCAL_CURRENCY-BHD}
-  LOCAL_CURRENCY_LABEL_AR: ${LOCAL_CURRENCY_LABEL_AR-د.ب}
-  LOCAL_CURRENCY_NAME_EN: ${LOCAL_CURRENCY_NAME_EN-Bahraini dinars}
-  LOCAL_CURRENCY_NAME_AR: ${LOCAL_CURRENCY_NAME_AR-الدينار البحريني}
-  LOCAL_CURRENCY_SUBUNIT_EN: ${LOCAL_CURRENCY_SUBUNIT_EN-fils}
-  LOCAL_CURRENCY_SUBUNIT_AR: ${LOCAL_CURRENCY_SUBUNIT_AR-فلس}
+
+# The build context is the repository, so the image also carries the files new machines download
+# from /agent/ (app/api/agent_files.py). backend/Dockerfile.dockerignore lists what is sent.
+x-api-build: &api-build
+  context: .
+  dockerfile: backend/Dockerfile
+  args:
+    # "fonts-noto-cjk" adds Chinese/Japanese/Korean glyphs to invoice PDFs (about 60 MB more).
+    EXTRA_FONTS: ${EXTRA_FONTS:-}
 
 services:
   db:
@@ -50,8 +53,9 @@ services:
     logging: *logging
 
   migrate:
-    build: ./backend
+    build: *api-build
     command: ["alembic", "upgrade", "head"]
+    env_file: .env
     environment: *api-env
     depends_on:
       db:
@@ -63,13 +67,14 @@ services:
     logging: *logging
 
   api:
-    build: ./backend
+    build: *api-build
     restart: unless-stopped
+    env_file: .env
     environment: *api-env
     depends_on:
       migrate:
         condition: service_completed_successfully
-    # data: reach the database. edge: reach Nginx and, from Phase 6, the platform APIs.
+    # data: reach the database. edge: reach nginx and the platforms' APIs.
     networks: [data, edge]
     healthcheck:
       test:
@@ -81,6 +86,29 @@ services:
       timeout: 6s
       retries: 5
       start_period: 15s
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  # What the native install's systemd timers do: a sync pass every 15 minutes (platforms, prices,
+  # exchange rate, alerts; a database lock keeps two passes from overlapping) and the ASICs on the
+  # local network every minute. A failed run is logged and the loop goes on.
+  worker:
+    build: *api-build
+    restart: unless-stopped
+    init: true
+    command:
+      - sh
+      - -c
+      - |
+        (while :; do python -m app.cli read-machines || true; sleep 60; done) &
+        while :; do python -m app.worker || true; sleep 900; done
+    env_file: .env
+    environment: *api-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [data, edge]
     mem_limit: 512m
     security_opt: ["no-new-privileges:true"]
     logging: *logging

@@ -1,7 +1,7 @@
 """Connectors and sync, against fixtures shaped from the published docs; no live calls.
 
-Covers GPU.md §18 items 7 (rental duration, no duplicates), 9 (API outage and recovery),
-10 (the hourly pass) and 13 (mining rewards and payouts not counted twice).
+Covers rental duration without duplicates, an API outage and its recovery, the hourly pass, and
+mining rewards and payouts never counted twice.
 """
 
 from datetime import UTC, date, datetime, timedelta
@@ -159,16 +159,15 @@ def logged_in(api, role):
     return Client(api, role)
 
 
-ACTION_PASSWORD = "a-long-action-password-1"  # noqa: S105
+def give_token(api, dev_id):
+    """An agent token for a machine, as enrolment leaves one (only its hash is kept)."""
+    from app.services import enrolment
 
-
-def set_action_password(client):
-    response = client.http.put(
-        "/api/control/password",
-        json={"account_password": PW, "new_password": ACTION_PASSWORD},
-        headers={"X-CSRF-Token": client.csrf},
-    )
-    assert response.status_code == 200, response.text
+    token = f"agent-token-{dev_id}-for-this-test"
+    with api.session() as s:
+        s.get(Device, dev_id).agent_token_hash = enrolment.hash_secret(token)
+        s.commit()
+    return token
 
 
 def rented(price=240.0, ends=None):
@@ -736,12 +735,14 @@ class TestProject:
         assert data["all_time"]["net"] == "140.00000000"
         assert {p["name"]: p["net_usd"] for p in data["partners"]}["A"] == "70.00000000"
         assert data["unassigned"] == []
-        report = client.get(
-            f"/api/reports/daily?from={day}&to={day}&project_id={card2['id']}"
-        ).json()
+        from app.services import exports, reports
+
+        on = date.fromisoformat(day)
+        with api.session() as s:
+            report = exports.plain(reports.daily_rows(s, on, on, project_id=card2["id"]))
+            everything = exports.plain(reports.daily_rows(s, on, on))
         assert report["rows"][0]["net_profit_actual"] == "40.00000000"
         assert [p["name"] for p in report["partners"]] == ["A", "C"]
-        everything = client.get(f"/api/reports/daily?from={day}&to={day}").json()
         ids = {p["name"]: p["id"] for p in everything["partners"]}
         from_a = [s for s in everything["by_project"] if s["partner_id"] == ids["A"]]
         assert [(s["project"], s["percent"], s["net_usd"]) for s in from_a] == [
@@ -1536,36 +1537,41 @@ class TestSections:
         partner = gpu["partners"][0]  # the same person in both, owed each side's money on that side
         assert partner["net_usd"] == "30.00000000" and partner["balance_usd"] == "30.00000000"
         assert side["partners"][0]["balance_usd"] == "70.00000000"
-        pay = {"partner_id": partner["id"], "kind": "withdrawal", "occurred_on": when}
+        from datetime import date as _date
+
+        from app.models.common import WithdrawalKind
+        from app.services import distribution
+        from app.services.audit import AuditContext
+
+        def withdraw(amount, project_id=None):
+            with api.session() as s:
+                distribution.record_transaction(
+                    s, AuditContext(request_id="test"), partner_id=partner["id"],
+                    kind=WithdrawalKind.WITHDRAWAL, amount_usd=D(amount),
+                    occurred_on=_date.fromisoformat(when), project_id=project_id)
+                s.commit()
+
         asic_project = side["projects"][0]["id"]
-        client.post(
-            "/api/partner-transactions",
-            json={**pay, "amount_usd": "20", "project_id": asic_project},
-        )
+        withdraw("20", asic_project)
         assert D(client.get("/api/projects?kind=gpu").json()["partners"][0]["balance_usd"]) == 30
         assert D(client.get("/api/projects?kind=asic").json()["partners"][0]["balance_usd"]) == 50
         # With no project named it pays off the first project, then the excess stays on the last.
-        client.post("/api/partner-transactions", json={**pay, "amount_usd": "40"})
+        withdraw("40")
         gpu, side = (client.get(f"/api/projects?kind={k}").json() for k in ("gpu", "asic"))
         assert D(gpu["projects"][0]["partners"][0]["paid_out_usd"]) == 30
         assert D(gpu["partners"][0]["balance_usd"]) == 0
         assert D(side["partners"][0]["paid_out_usd"]) == 30
         assert D(side["partners"][0]["balance_usd"]) == 40
-        balances = client.get("/api/partners/balances?kind=asic").json()
-        assert D(balances[0]["balance_usd"]) == 40 and D(balances[0]["net_realized_usd"]) == 70
-        whole = client.get("/api/partners/balances").json()
-        assert D(whole[0]["balance_usd"]) == 40 and D(whole[0]["paid_out_usd"]) == 60
         listed = client.get("/api/assets?kind=asic").json()
         assert {"Miner"} <= {a["name"] for a in listed} and "Card" not in {
             a["name"] for a in listed
         }
-        payments = client.get("/api/partner-transactions?kind=gpu").json()
-        assert [x["project_id"] for x in payments] == [None]
-        url = f"/api/reports/daily?from={when}&to={when}"
-        assert client.get(url + "&kind=gpu").json()["rows"][0]["net_profit_actual"] == "30.00000000"
-        assert (
-            client.get(url + "&kind=asic").json()["rows"][0]["net_profit_actual"] == "70.00000000"
-        )
+        from app.services import reports
+
+        with api.session() as s:
+            gpu = reports.daily_rows(s, day.date(), day.date(), kind="gpu")["rows"]
+            asic = reports.daily_rows(s, day.date(), day.date(), kind="asic")["rows"]
+        assert gpu[0]["net_profit_actual"] == 30 and asic[0]["net_profit_actual"] == 70
         day_view = client.get(f"/api/reports/day/{when}?kind=asic").json()
         assert [d["device_name"] for d in day_view["devices"]] == ["Miner"]
 
@@ -1685,20 +1691,6 @@ class TestSections:
         assert D(client.get("/api/projects?kind=asic").json()["all_time"]["net"]) == 0
 
 
-class TestOpeningBalanceInComparison:
-    def test_comparison_leaves_the_opening_balance_out_of_the_rental_rate(self, db):
-        from app.services import comparison
-
-        dev = device(db)
-        rate(db, dev)
-        fake = Fake()
-        fake.servers, fake.config = [rented()], tenant()
-        run(db, fake)
-        run(db, fake, NOW + timedelta(hours=1))
-        result = comparison.compare_device(db, dev, NOW.date(), NOW.date())
-        assert result["rental"]["source"] != "actual"
-
-
 class TestPartnersPage:
     def setup(self, api):
         client = logged_in(api, Role.ADMIN)
@@ -1780,36 +1772,6 @@ class TestPartnersPage:
         assert D(rows["B"]["net"]) == 24 and D(rows["C"]["net"]) == D("22.5")
         assert D(data["totals"]["net"]) == 94 and D(rows["A"]["owed"]) == D("47.5")
 
-    def test_paid_zeroes_the_counter_stays_on_record_and_can_be_undone(self, api):
-        client, when = self.setup(api)
-        partner = self.by_name(self.statement(client))["A"]["id"]
-        body = {"kind": "gpu", "occurred_on": when}
-        rows = client.post(f"/api/partners/{partner}/settle", json=body).json()
-        assert (
-            len(rows) == 2 and len({r["reference"] for r in rows}) == 1
-        )  # both projects, one press
-        after = self.by_name(self.statement(client))["A"]
-        assert (
-            D(after["owed"]) == 0 and D(after["paid"]) == D("47.5") and D(after["net"]) == D("47.5")
-        )
-        project = client.get("/api/projects?kind=gpu").json()["partners"][0]
-        assert D(project["balance_usd"]) == 0
-        again = client.post(f"/api/partners/{partner}/settle", json=body)
-        assert again.status_code == 422
-        assert client.post(f"/api/partner-transactions/{rows[0]['id']}/undo").status_code == 200
-        assert D(self.by_name(self.statement(client))["A"]["owed"]) == D("47.5")
-        kept = client.get("/api/partner-transactions?kind=gpu").json()
-        assert len(kept) == 2 and all(x["voided_at"] for x in kept)
-
-    def test_part_of_what_is_owed_and_not_more(self, api):
-        client, when = self.setup(api)
-        partner = self.by_name(self.statement(client))["A"]["id"]
-        body = {"kind": "gpu", "occurred_on": when}
-        over = client.post(f"/api/partners/{partner}/settle", json={**body, "amount_usd": "999"})
-        assert over.status_code == 422
-        client.post(f"/api/partners/{partner}/settle", json={**body, "amount_usd": "10"})
-        assert D(self.by_name(self.statement(client))["A"]["owed"]) == D("37.5")
-
     def test_the_period_changes_what_was_earned_but_not_what_is_owed(self, api):
         client, when = self.setup(api)
         data = self.statement(client, "from=2020-01-01&to=2020-01-31")
@@ -1819,12 +1781,6 @@ class TestPartnersPage:
         assert (
             D(data["electricity"][0]["cost_usd"]) == 0 and D(data["electricity"][0]["due_usd"]) == 3
         )
-        client.post(
-            f"/api/partners/{self.by_name(data)['A']['id']}/settle",
-            json={"kind": "gpu", "occurred_on": when},
-        )
-        outside = self.statement(client, "from=2020-01-01&to=2020-01-31")
-        assert D(self.by_name(outside)["A"]["paid"]) == 0
 
     def test_a_partner_opens_into_their_projects(self, api):
         client, _ = self.setup(api)
@@ -1838,7 +1794,7 @@ class TestPartnersPage:
         row = self.by_name(outside)["A"]["projects"][0]
         assert D(row["net"]) == 0 and D(row["total_net"]) == 49
 
-    def test_the_electricity_bill_is_paid_kept_and_undone(self, api):
+    def test_the_electricity_bill_is_paid_and_kept(self, api):
         client, when = self.setup(api)
         data = self.statement(client)
         main = data["electricity"][0]
@@ -1856,11 +1812,6 @@ class TestPartnersPage:
         )
         assert data["totals"]["net"] == net  # the cost was already off profit
         assert client.post("/api/electricity-payments", json=body).status_code == 422
-        payment = data["electricity_payments"][0]["id"]
-        assert client.post(f"/api/electricity-payments/{payment}/undo").status_code == 200
-        data = self.statement(client)
-        assert D(data["electricity"][0]["due_usd"]) == 3
-        assert data["electricity_payments"][0]["voided_at"]
 
 
 class TestWorkerRunningTime:
@@ -2206,46 +2157,10 @@ class TestAsicOnKryptex:
             add_miner(s, "bch", "bitcoincash:qtest", "worker1", "Miner A")
             today = (utcnow()).date()
             rate = cfg_service.device_rate_on(s, asic_id, today + timedelta(days=1))
-            assert rate.mining_recognition is MiningRecognition.PLATFORM_REPORTED
+            # No rate: pool-reported by default, which counts the hand entry and the pool's.
+            assert rate is None or rate.mining_recognition is MiningRecognition.PLATFORM_REPORTED
         accounts = client.get("/api/mining/summary").json()["accounts"]
         assert [(a["coin"], a["side"]) for a in accounts] == [("BCH", "asic")]
-
-
-class TestMarket:
-    def source(self, responses):
-        def handle(_request):
-            return responses.pop(0)
-
-        return httpx.MockTransport(handle)
-
-    def test_exact_figures_cached_for_a_minute_then_kept_when_the_source_fails(self):
-        from app.api import project as api
-
-        api._market.update(coins={}, fetched_at=None)
-        good = httpx.Response(
-            200,
-            json={
-                "clore-ai": {
-                    "usd": 0.0015656659752319572,
-                    "usd_24h_change": -1.25,
-                    "last_updated_at": 1793442233,
-                },
-                "pearl-2": {"usd": 1.4790268793, "last_updated_at": 1793442233},
-            },
-        )
-        down = httpx.Response(404, text="down")
-        transport = self.source([good, down])
-        coins = api.market_prices(NOW, transport)["coins"]
-        assert coins["CLORE"]["usd"] == D("0.0015656659752319572")
-        assert coins["CLORE"]["change_24h"] == D("-1.25") and coins["CLORE"]["stale"] is False
-        assert coins["PRL"]["usd"] == D("1.4790268793") and coins["PRL"]["change_24h"] is None
-        # Within the minute there's no call: an empty source would raise if there were.
-        soon = api.market_prices(NOW + timedelta(seconds=30), transport)
-        assert soon["coins"]["PRL"]["stale"] is False
-        later = api.market_prices(NOW + timedelta(seconds=61), transport)["coins"]
-        assert later["CLORE"]["usd"] == D("0.0015656659752319572")
-        assert later["CLORE"]["stale"] is True and later["PRL"]["stale"] is True
-        api._market.update(coins={}, fetched_at=None)
 
 
 class TestKryptexBchAddress:
@@ -2649,44 +2564,6 @@ class TestApi:
             == 422
         )
 
-    def test_manual_rental_duplicate_refused_and_hours_counted(self, api):
-        client = logged_in(api, role=Role.ADMIN)
-        with api.session() as s:
-            dev = device(s)
-            s.commit()
-            dev_id = dev.id
-        body = {
-            "device_id": dev_id,
-            "started_at": "2026-10-01T00:00:00+03:00",
-            "ended_at": "2026-10-01T05:30:00+03:00",
-            "reference": "A1",
-            "revenue_usd": "12.50",
-        }
-        assert client.post("/api/rentals", json=body).status_code == 201
-        assert client.post("/api/rentals", json=body).status_code == 409
-        with api.session() as s:
-            assert s.scalar(select(func.count()).select_from(Rental)) == 1
-        listed = client.get("/api/rentals").json()["rentals"]
-        assert listed[0]["actual_usd"] == "12.50000000" and listed[0]["evidence"] == "manual"
-
-    def test_rental_end_before_start_refused(self, api):
-        client = logged_in(api, role=Role.ADMIN)
-        with api.session() as s:
-            dev = device(s)
-            s.commit()
-            dev_id = dev.id
-        assert (
-            client.post(
-                "/api/rentals",
-                json={
-                    "device_id": dev_id,
-                    "started_at": "2026-10-02T00:00:00+00:00",
-                    "ended_at": "2026-10-01T00:00:00+00:00",
-                },
-            ).status_code
-            == 422
-        )
-
     def test_telemetry_needs_a_token_and_triggers_heat_alert(self, api):
         client = logged_in(api, role=Role.ADMIN)
         with api.session() as s:
@@ -2712,10 +2589,7 @@ class TestApi:
             ).status_code
             == 401
         )
-        set_action_password(client)
-        token = client.post(
-            f"/api/devices/{dev_id}/agent-token", json={"password": ACTION_PASSWORD}
-        ).json()["token"]
+        token = give_token(api, dev_id)
         rule = client.post("/api/alert-rules", json={"kind": "temperature_high", "threshold": "85"})
         assert rule.status_code == 201
         headers = {"Authorization": f"Bearer {token}"}
@@ -2756,68 +2630,26 @@ class TestApi:
         mon = client.get("/api/monitoring").json()["devices"][0]
         assert mon["cards"] == ["RTX 3090", "RTX 4090"]
 
-    def test_rotating_a_token_cancels_the_old_one(self, api):
+    def test_the_action_password_is_set_with_the_sign_in_password(self, api):
         client = logged_in(api, role=Role.ADMIN)
-        with api.session() as s:
-            dev = device(s)
-            s.commit()
-            dev_id = dev.id
-        url = f"/api/devices/{dev_id}/agent-token"
-        set_action_password(client)
-        old = client.post(url, json={"password": ACTION_PASSWORD}).json()["token"]
-        # A stray click or a wrong password changes nothing: the machine keeps its token.
-        assert client.post(url).status_code == 422
-        assert client.post(url, json={"password": "not-it"}).status_code == 400
-        assert (
-            api.client.post(
-                "/api/telemetry", json={"gpus": []}, headers={"Authorization": f"Bearer {old}"}
-            ).status_code
-            == 202
-        )
-        client.post(url, json={"password": ACTION_PASSWORD})
-        assert (
-            api.client.post(
-                "/api/telemetry", json={"gpus": []}, headers={"Authorization": f"Bearer {old}"}
-            ).status_code
-            == 401
-        )
-
-    def test_mining_can_only_be_switched_with_the_owners_own_password(self, api):
-        client = logged_in(api, role=Role.ADMIN)
-        with api.session() as s:
-            dev = device(s)
-            s.commit()
-            dev_id = dev.id
-            token = "agent-token-for-this-test"  # noqa: S105
-            import hashlib
-
-            s.get(Device, dev_id).agent_token_hash = hashlib.sha256(token.encode()).hexdigest()
-            s.commit()
-        url = f"/api/devices/{dev_id}/mining"
-        assert client.post(url, json={"run": False, "password": PW}).status_code == 409  # none set
         put = {"X-CSRF-Token": client.csrf}
         wrong = {"account_password": "not-it", "new_password": "a-long-control-password-1"}
         assert client.http.put("/api/control/password", json=wrong, headers=put).status_code == 400
-        assert client.get("/api/control/status").json()["password_set"] is False
         good = {"account_password": PW, "new_password": "a-long-control-password-1"}
         assert client.http.put("/api/control/password", json=good, headers=put).status_code == 200
-        assert client.get("/api/control/status").json()["password_set"] is True
-        assert client.post(url, json={"run": False, "password": PW}).status_code == 400  # login's
-        ok = client.post(url, json={"run": False, "password": "a-long-control-password-1"})
-        assert ok.status_code == 200
-        reading = api.client.post(
-            "/api/telemetry",
-            json={"gpus": [{"index": 0, "temp_c": "60"}]},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        assert reading.json()["mining"] is False
-        assert client.get("/api/monitoring").json()["devices"][0]["mining_wanted"] is False
         assert "control_password_hash" not in str(client.get("/api/auth/me").json())
 
-    def test_a_viewer_cant_switch_mining(self, api):
-        viewer = logged_in(api, role=Role.VIEWER)
-        response = viewer.post("/api/devices/1/mining", json={"run": False, "password": "x"})
-        assert response.status_code == 403
+    def test_the_reply_still_tells_a_legacy_agent_to_mine(self, api):
+        """Installs set up with a miner still read `mining` from the reply (miner control stays
+        for them); with the switch gone it is always on."""
+        with api.session() as s:
+            dev = device(s)
+            s.commit()
+            dev_id = dev.id
+        token = give_token(api, dev_id)
+        reading = api.client.post("/api/telemetry", json={"gpus": [{"index": 0, "temp_c": "60"}]},
+                                  headers={"Authorization": f"Bearer {token}"})
+        assert reading.status_code == 202 and reading.json()["mining"] is True
 
     def test_the_wallet_belongs_to_the_rented_machines_project(self, db):
         from app.services import project

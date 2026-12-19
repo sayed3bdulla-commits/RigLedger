@@ -1,8 +1,8 @@
 """The real electricity bill per project (the owner's rules of 2026-11-27).
 
-- The owner enters a project's bill for a period (from-to), in USD or BHD. BHD is turned into USD
-  at the stored BHD rate at the end of the period's last day, as a partner's own price is
-  (`partner_price.amount_in_usd`), and fixed when entered.
+- The owner enters a project's bill for a period (from-to), in USD or the local currency (LOCAL),
+  which is turned into USD at its stored rate at the end of the period's last day, as a partner's
+  own price is (`partner_price.amount_in_usd`), and fixed when entered.
 - The gap is the bill in USD less the panel's electricity cost for the project over the period:
   the project's part of each device-day's real `electricity_cost` (`project._money_flow`), the
   figure the bill table's «التكلفة» adds up. It is reckoned when the period's last day is
@@ -41,11 +41,11 @@ from app.models import (
     Project,
 )
 from app.models.common import AssetKind, DistributionNature
-from app.services import accounting, audit, ownership, partner_price
+from app.services import accounting, audit, local_currency, ownership, partner_price
 from app.services.accounting import STORE_QUANTUM
 from app.services.audit import AuditContext
 
-CURRENCIES = ("USD", "BHD")
+CURRENCIES = ("USD", local_currency.LOCAL)
 PERCENT_QUANTUM = Decimal("0.000001")
 
 
@@ -90,10 +90,15 @@ def split(gap: Decimal, percents: dict[int, Decimal]) -> dict[int, Decimal]:
 
 def _in_usd(db: Session, day: date, amount: Decimal, currency: str) -> Decimal:
     if currency not in CURRENCIES:
-        raise BillError("the currency is USD or BHD")
+        raise BillError("the currency is USD or the local currency")
+    if currency == local_currency.LOCAL:  # a local amount is to its currency's decimals
+        local = local_currency.current(db)
+        if amount != amount.quantize(Decimal(1).scaleb(-local.decimals)):
+            raise BillError(f"{local.code} has {local.decimals} decimal places")
     got = partner_price.amount_in_usd(db, day, amount, currency)
     if got is None:
-        raise BillError("no BHD rate is stored, so a BHD bill can't be turned into USD")
+        raise BillError("no rate is stored for the local currency, so a bill in it can't be "
+                        "turned into USD")
     return got.quantize(STORE_QUANTUM)
 
 
@@ -126,6 +131,7 @@ def _check(db: Session, project: Project, first: date, last: date, amount: Decim
 def preview(db: Session, project: Project, first: date, last: date, amount: Decimal,
             currency: str, partner_ids: list[int]) -> dict[str, Any]:
     """What saving it would do: the panel's figure, the bill in USD, the gap, each share."""
+    currency = local_currency.normalize(currency)
     percents = _check(db, project, first, last, amount, partner_ids)
     bill_usd = _in_usd(db, last, amount, currency)
     panel = panel_usd(db, project.id, first, last)
@@ -172,6 +178,7 @@ def redistribute(db: Session, day: date) -> None:
 
 def enter(db: Session, ctx: AuditContext, project: Project, first: date, last: date,
           amount: Decimal, currency: str, partner_ids: list[int]) -> ElectricityBill:
+    currency = local_currency.normalize(currency)
     # Two bills of one project entered at the same moment wait for each other, so the overlap
     # check sees the first.
     db.execute(select(Project.id).where(Project.id == project.id).with_for_update())

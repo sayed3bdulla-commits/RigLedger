@@ -215,7 +215,10 @@ class TestOwnership:
 
         assert on(date(2026, 5, 31)) == {p1.id: 50, p2.id: 50}
         assert on(date(2026, 6, 1)) == {p1.id: 30, p2.id: 70}
-        assert len(ownership.ownership_versions(db, pool.id)) == 2
+        from app import models
+
+        assert len(set(db.scalars(select(models.OwnershipShare.effective_from).where(
+            models.OwnershipShare.asset_id == pool.id)))) == 2
 
     def test_corrections_reduce_but_never_overdraw(self, db):
         (p1,) = partners(db, 1)

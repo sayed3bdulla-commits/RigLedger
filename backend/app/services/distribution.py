@@ -1,4 +1,4 @@
-"""Profit distribution to partners, partner transactions and balances (GPU.md §11).
+"""Profit distribution to partners, partner transactions and balances.
 
 1. Each device's daily result is split between its assets: a card that has its own asset
    receives 1/N of the device result (N = cards installed that day); the rest goes to the
@@ -22,8 +22,12 @@
    the bill table and the reports add (`electricity_bill.gap_usd`).
 5. Realized (actual) and estimated results are written as separate rows and never mixed.
    Loss policy applies to realized results: "allocate" shares losses by ownership;
-   "carry_forward" withholds distribution until earlier losses of that asset are recovered.
-Recomputing a day replaces that day's allocation rows (idempotent).
+   "carry_forward" hands out nothing on a day the asset loses (the loss is carried) and, on a day
+   in profit, first pays back what is carried: the partners' rows are worked out as under
+   "allocate" (equal electricity, own prices), then the amount paid back comes off each by
+   ownership.
+Recomputing a day replaces that day's allocation rows (idempotent). An entry that changes the
+books recomputes every day from its date to today (`refresh_from`), however far back.
 """
 
 from __future__ import annotations
@@ -221,10 +225,12 @@ def project_fractions(db: Session, rows: list[DailyDevicePnl], asset_ids: set[in
 def asset_results(db: Session, day: date) -> DayDistribution:
     assets: dict[int, AssetDay] = defaultdict(AssetDay)
     unallocated: list[dict[str, Any]] = []
-    device_assets, card_assets = _asset_maps(db)
+    rows = list(db.scalars(select(DailyDevicePnl).where(DailyDevicePnl.day == day)
+                           .order_by(DailyDevicePnl.device_id)))
+    by_row = weights_by_row(db, rows) if rows else {}  # the cards read once for the day
 
-    for pnl in db.scalars(select(DailyDevicePnl).where(DailyDevicePnl.day == day)):
-        weights = _device_weights(db, pnl.device_id, day, device_assets, card_assets)
+    for pnl in rows:
+        weights = by_row[pnl.id]
         comps = _device_components(pnl)
         split = {k: _split(v, weights) for k, v in comps.items()}
         est = _split(pnl.net_profit_estimate, weights)
@@ -252,21 +258,34 @@ def asset_results(db: Session, day: date) -> DayDistribution:
     return DayDistribution(dict(assets), unallocated)
 
 
+def carried_losses(db: Session, day: date) -> dict[int, Decimal]:
+    """{asset: its realized losses before `day` not yet recovered} (carry_forward policy). Every
+    earlier device-day is read once and split to its assets as `asset_results` splits it; a day
+    with nothing on an asset changes nothing, so only the days with results are walked."""
+    rows = list(db.scalars(select(DailyDevicePnl).where(DailyDevicePnl.day < day)))
+    nets: dict[int, dict[date, Decimal]] = defaultdict(lambda: defaultdict(lambda: ZERO))
+    by_row = weights_by_row(db, rows) if rows else {}
+    for row in rows:
+        for target, part in _split(row.net_profit_actual, by_row[row.id]).items():
+            if target != "device":
+                nets[int(target.split(":")[1])][row.day] += part
+    for exp in db.scalars(select(Expense).where(
+            Expense.incurred_on < day, Expense.voided_at.is_(None),
+            Expense.allocation == ExpenseAllocation.SHARED_POOL)):
+        nets[exp.asset_id][exp.incurred_on] -= exp.amount_usd
+    out: dict[int, Decimal] = {}
+    for asset_id, by_day in nets.items():
+        loss = ZERO
+        for d in sorted(by_day):
+            net = by_day[d]
+            loss = loss - net if net < 0 else loss - min(loss, net)
+        out[asset_id] = loss
+    return out
+
+
 def carried_loss_before(db: Session, asset_id: int, day: date) -> Decimal:
-    """Unrecovered realized losses of an asset before `day` (carry_forward policy)."""
-    first = db.scalar(select(func.min(DailyDevicePnl.day)))
-    if first is None:
-        return ZERO
-    loss = ZERO
-    d = first
-    while d < day:
-        net = asset_results(db, d).assets.get(asset_id, AssetDay()).actual["net"]
-        if net < 0:
-            loss += -net
-        else:
-            loss -= min(loss, net)
-        d += timedelta(days=1)
-    return loss
+    """Unrecovered realized losses of one asset before `day` (carry_forward policy)."""
+    return carried_losses(db, day).get(asset_id, ZERO)
 
 
 def _after_costs(net: Decimal, costs: Decimal, weights: dict[int, Decimal],
@@ -330,6 +349,7 @@ def distribute_day(db: Session, day: date, loss_policy: str) -> DayDistribution:
     project_of = dict(db.execute(select(Asset.id, Asset.project_id).where(
         Asset.id.in_(list(result.assets) or [-1]))).all())
     made: dict[tuple[int, int, DistributionNature], PartnerAllocation] = {}
+    carried: dict[int, Decimal] | None = None  # read once a day, when a profit needs it
     for asset_id, res in sorted(result.assets.items()):
         shares = ownership.ownership_on(db, asset_id, day)
         if not shares:
@@ -340,12 +360,6 @@ def distribute_day(db: Session, day: date, loss_policy: str) -> DayDistribution:
         weights = {s.partner_id: s.percent for s in shares}
         share_ids = {s.partner_id: s.id for s in shares}
 
-        distributable = res.actual["net"]
-        if loss_policy == "carry_forward":
-            if distributable < 0:
-                distributable = ZERO
-            else:
-                distributable -= min(carried_loss_before(db, asset_id, day), distributable)
         equal = {pid: Decimal(1) for pid, weight in weights.items() if weight > 0} or weights
         parts = {k: _split(res.actual[k], weights) for k in ("revenue", "fees")}
         parts["electricity"] = _split(res.actual["electricity"], equal)
@@ -364,9 +378,20 @@ def distribute_day(db: Session, day: date, loss_policy: str) -> DayDistribution:
 
         # `costs` stays the real total: before costs goes by ownership, then each takes off their
         # own, so a priced partner keeps the gap and nobody else pays it.
-        # Holding back earlier losses is a question about the asset, so it stays by ownership.
-        net_parts = (_split(distributable, weights) if loss_policy == "carry_forward"
-                     else _after_costs(distributable, costs, weights, cost_of))
+        net_parts = _after_costs(res.actual["net"], costs, weights, cost_of)
+        if loss_policy == "carry_forward":
+            # Holding back is a question about the asset: a day at a loss hands out nothing (the
+            # loss is carried); a day in profit first pays back what is carried, taken off each
+            # partner by ownership, after the same costs as under "allocate".
+            if res.actual["net"] < 0:
+                net_parts = dict.fromkeys(weights, ZERO)
+            else:
+                if carried is None:
+                    carried = carried_losses(db, day)
+                held = min(carried.get(asset_id, ZERO), res.actual["net"])
+                if held > 0:
+                    back = _split(held, weights)
+                    net_parts = {pid: net_parts[pid] - back[pid] for pid in weights}
         est_parts = _after_costs(res.estimate_net, costs, weights, cost_of)
         for pid in weights:
             made[asset_id, pid, DistributionNature.REALIZED] = PartnerAllocation(
@@ -420,9 +445,9 @@ def recompute_range(db: Session, ctx: AuditContext, first: date, last: date,
     flagged: dict[str, int] = defaultdict(int)
     d = first
     while d <= last:
-        rows = accounting.compute_day(db, d, now)
-        config = accounting.make_day_context(db, d, now).config
-        dist = distribute_day(db, d, config.loss_policy)
+        day_ctx = accounting.make_day_context(db, d, now)
+        rows = accounting.compute_day(db, d, now, day_ctx)
+        dist = distribute_day(db, d, day_ctx.config.loss_policy)
         for r in rows:
             for f in r.inputs.get("flags", []):
                 flagged[f] += 1
@@ -441,10 +466,16 @@ def recompute_range(db: Session, ctx: AuditContext, first: date, last: date,
     return summary
 
 
-def refresh_from(db: Session, ctx: AuditContext, first: date, max_days: int = 92) -> None:
-    """After an entry changes the books: figures update at once rather than at the next sync."""
+def refresh_from(db: Session, ctx: AuditContext, first: date, max_days: int | None = None
+                 ) -> None:
+    """After an entry changes the books: every day from its date to today is recomputed at once
+    (the sync pass only redoes the last few days), however far back it is, so an old expense,
+    tariff, voided entry or hand-entered income always reaches the books. A future date redoes
+    today only. `max_days` is ignored (kept for older callers): a cap would leave the days before
+    it out of the books without a word."""
+    del max_days
     today = accounting.business_today(db)
-    recompute_range(db, ctx, max(min(first, today), today - timedelta(days=max_days)), today)
+    recompute_range(db, ctx, min(first, today), today)
 
 
 # ---------------------------------------------------------------- partner money movements
@@ -579,8 +610,9 @@ def undo_electricity_payment(db: Session, ctx: AuditContext, row: ElectricityPay
 def paid_by_project(db: Session, as_of: date | None = None
                     ) -> dict[int, dict[int | None, Decimal]]:
     """{partner: {project: what they've received from it}}. A payment that names no project pays
-    off the partner's projects in order, up to what each has earned; any excess stays on the last.
-    None holds what belongs to no project, for a partner who isn't in one."""
+    off the partner's projects in order, up to what each has earned (by `as_of`, when given, so a
+    past day's split doesn't move with later earnings); any excess stays on the last. None holds
+    what belongs to no project, for a partner who isn't in one."""
     query = select(PartnerTransaction.partner_id, PartnerTransaction.project_id,
                    func.sum(PartnerTransaction.amount_usd)).where(
         PartnerTransaction.voided_at.is_(None)).group_by(
@@ -599,21 +631,24 @@ def paid_by_project(db: Session, as_of: date | None = None
     active = select(Project.id).where(Project.archived_at.is_(None)
                                       | Project.keeps_books.is_(True))
     held: dict[int, set[int]] = defaultdict(set)
-    for partner_id, project_id, total in db.execute(
-            select(Contribution.partner_id, Asset.project_id, func.sum(Contribution.amount_usd))
-            .join(Asset, Asset.id == Contribution.asset_id)
-            .where(Asset.project_id.in_(active))
-            .group_by(Contribution.partner_id, Asset.project_id)):
+    put_in = (select(Contribution.partner_id, Asset.project_id, func.sum(Contribution.amount_usd))
+              .join(Asset, Asset.id == Contribution.asset_id)
+              .where(Asset.project_id.in_(active))
+              .group_by(Contribution.partner_id, Asset.project_id))
+    earnings = (select(PartnerAllocation.partner_id, Asset.project_id,
+                       func.sum(PartnerAllocation.net_usd))
+                .join(Asset, Asset.id == PartnerAllocation.asset_id)
+                .where(Asset.project_id.in_(active),
+                       PartnerAllocation.nature == DistributionNature.REALIZED)
+                .group_by(PartnerAllocation.partner_id, Asset.project_id))
+    if as_of is not None:
+        put_in = put_in.where(Contribution.contributed_on <= as_of)
+        earnings = earnings.where(PartnerAllocation.day <= as_of)
+    for partner_id, project_id, total in db.execute(put_in):
         if total > 0:
             held[partner_id].add(project_id)
     earned: dict[tuple[int, int], Decimal] = {}
-    for partner_id, project_id, net in db.execute(
-            select(PartnerAllocation.partner_id, Asset.project_id,
-                   func.sum(PartnerAllocation.net_usd))
-            .join(Asset, Asset.id == PartnerAllocation.asset_id)
-            .where(Asset.project_id.in_(active),
-                   PartnerAllocation.nature == DistributionNature.REALIZED)
-            .group_by(PartnerAllocation.partner_id, Asset.project_id)):
+    for partner_id, project_id, net in db.execute(earnings):
         earned[(partner_id, project_id)] = net
         held[partner_id].add(project_id)
     for partner_id, left in unnamed.items():

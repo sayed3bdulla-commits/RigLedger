@@ -179,7 +179,7 @@ class DeviceGpu(IdMixin, CreatedAtMixin, Base):
 class DeviceRate(IdMixin, CreatedAtMixin, Base):
     """Effective-dated operating parameters of a device. A day is computed with the row
     whose `effective_from` is the latest one <= that day, so history never changes when
-    a price, fee or power figure is edited later (GPU.md §16)."""
+    a price, fee or power figure is edited later."""
 
     __tablename__ = "device_rates"
     __table_args__ = (

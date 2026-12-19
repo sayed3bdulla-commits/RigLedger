@@ -83,9 +83,9 @@ describe("rental sums", () => {
     expect(usd.hour(0.39996)).toBe("⁦$0.40⁩");
     expect(usd.total(0.39996, 720)).toBe("⁦$288.00⁩"); // not $287.97
     expect(usd.hour(0.041965)).toBe("⁦$0.042⁩");
-    const bhd = pricer("BHD", 2.659574468, "ar");
+    const local = pricer("LOCAL", 2.659574468, "ar");
     // The local currency by the install's own code (the server's default: BHD).
-    expect(bhd.hour(0.4)).toBe("⁦0.1504 BHD⁩");
-    expect(bhd.total(0.4, 168)).toBe("⁦25.267 BHD⁩");
+    expect(local.hour(0.4)).toBe("⁦0.1504 BHD⁩");
+    expect(local.total(0.4, 168)).toBe("⁦25.267 BHD⁩");
   });
 });

@@ -1,4 +1,4 @@
-"""Alerts (GPU.md §13): user-defined thresholds, plus failed syncs which always alert.
+"""Alerts: user-defined thresholds, plus failed syncs which always alert.
 
 An open alert is unique per dedupe key: re-triggering refreshes it, and it resolves by itself once
 the condition clears. Only observed data triggers an alert; missing data never counts as healthy

@@ -1,6 +1,6 @@
-import { Skeleton } from "@mantine/core";
+import { Button, Skeleton, TextInput } from "@mantine/core";
 import { useReducedMotion } from "@mantine/hooks";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from "recharts";
 
@@ -9,7 +9,9 @@ import { Panel } from "../../components/ui/Panel";
 import { RangePicker } from "../../components/ui/RangePicker";
 import type { Language } from "../../i18n";
 import { formatDay, formatMoney, isLoss } from "../../lib/format";
-import { addMoney, POOL_KEY, shortDay } from "./shared";
+import { POOL_KEY } from "../../api/home";
+import { addDecimals, AXIS_TICK } from "../../lib/figures";
+import { shortDay } from "./shared";
 
 export type Basis = "gross" | "net";
 export type Layout = "split" | "combined";
@@ -25,7 +27,7 @@ export function chartRows(daily: EarningsData["daily"], keys: string[], basis: B
   return daily.map((d) => {
     const source = d[basis] ?? {};
     const values: Record<string, number> = {};
-    if (layout === "combined") values[COMBINED] = Number(addMoney(keys.map((k) => source[k])));
+    if (layout === "combined") values[COMBINED] = Number(addDecimals(keys.map((k) => source[k] ?? "0")));
     else for (const k of keys) values[k] = Number(source[k] ?? 0);
     return { day: d.day, values };
   });
@@ -34,11 +36,26 @@ export function chartRows(daily: EarningsData["daily"], keys: string[], basis: B
 /** «الإجمالي الظاهر»: the server's period total of each shown series, added up (a series the totals
  *  leave out adds its days). */
 export function visibleTotal(data: EarningsData, keys: string[], basis: Basis): Money {
-  return addMoney(keys.map((k) => data.totals[basis]?.[k] ?? addMoney(data.daily.map((d) => d[basis]?.[k]))));
+  return addDecimals(keys.map((k) => data.totals[basis]?.[k] ?? addDecimals(data.daily.map((d) => d[basis]?.[k] ?? "0"))));
 }
 
-const axisTick = { fontSize: 11, fill: "var(--gp-muted)" };
 const COMBINED_COLOR = "var(--gp-accent)";
+
+/** Any day of the period by keyboard too: a click on the chart is a mouse's only. */
+function DayPicker({ from, to, onDay }: { from: string | undefined; to: string | undefined; onDay: (day: string) => void }) {
+  const { t } = useTranslation();
+  const [day, setDay] = useState("");
+  if (!from || !to) return null;
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= from && day <= to;
+  const submit = (e: FormEvent) => { e.preventDefault(); if (ok) onDay(day); };
+  return (
+    <form className="earn-day-pick" onSubmit={submit} aria-label={t("earningsPage.chart.open_day")}>
+      <TextInput type="date" size="sm" dir="ltr" label={t("earningsPage.chart.pick_day")} value={day} min={from} max={to}
+        onChange={(e) => setDay(e.currentTarget.value)} />
+      <Button type="submit" size="sm" variant="default" disabled={!ok}>{t("earningsPage.chart.open_day")}</Button>
+    </form>
+  );
+}
 
 /** «أداء الأجهزة»: one line per machine shown (or their sum), a day per point, over the chosen
  *  period (its picker sits with the chart's own) and the page's machines; before or after
@@ -76,7 +93,7 @@ export function PerformanceChart({ data, keys, lines, onDay, range }: {
     const items = drawn.map((l) => ({ ...l, value: row.values[l.key] ?? 0 })).sort((a, b) => b.value - a.value);
     const sum = items.reduce((s, x) => s + x.value, 0).toFixed(8);
     return (
-      <div className="earn-tip" dir={i18n.dir()}>
+      <div className="gp-tip earn-tip" dir={i18n.dir()}>
         <div className="earn-tip-head">{formatDay(row.day, lang)} · <b className="gp-num" data-negative={isLoss(sum) || undefined}>{money(sum)}</b></div>
         {layout === "split" && items.length > 1 && (
           <ul>
@@ -107,8 +124,8 @@ export function PerformanceChart({ data, keys, lines, onDay, range }: {
             <LineChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
               onClick={(state) => { if (state?.activeLabel) onDay(String(state.activeLabel)); }}>
               <CartesianGrid vertical={false} stroke="var(--gp-grid)" />
-              <XAxis dataKey="day" tickFormatter={shortDay} tick={axisTick} tickLine={false} axisLine={false} minTickGap={18} />
-              <YAxis tick={axisTick} tickLine={false} axisLine={false} width={56}
+              <XAxis dataKey="day" tickFormatter={shortDay} tick={AXIS_TICK} tickLine={false} axisLine={false} minTickGap={18} />
+              <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={56}
                 tickFormatter={(v: number) => formatMoney(String(v), lang, Number.isInteger(v) ? 0 : 2)} />
               {negative && <ReferenceLine y={0} stroke="var(--gp-muted)" />}
               <Tooltip content={renderTooltip} isAnimationActive={false} cursor={{ stroke: "var(--gp-muted)", strokeDasharray: "3 3" }} />
@@ -120,6 +137,7 @@ export function PerformanceChart({ data, keys, lines, onDay, range }: {
           </ResponsiveContainer>
         </div>
         <p className="gp-hint earn-chart-hint">{t("earningsPage.chart.day_hint")}</p>
+        <DayPicker from={data.daily[0]?.day} to={data.daily.at(-1)?.day} onDay={onDay} />
       </>
     );
   }

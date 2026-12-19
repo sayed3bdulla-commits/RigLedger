@@ -28,13 +28,13 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
 
 import httpx
 
-from app.integrations.base import IntegrationError, request_json
+from app.integrations.base import IntegrationError, parse_decimal, request_json
 
 CLORE_URL = "https://api.clore.ai/v1/marketplace"
 VAST_URL = "https://console.vast.ai/api/v0/bundles/"
@@ -93,13 +93,9 @@ def _machine(s: dict[str, Any]) -> Machine:
 
 
 def _decimal(value: Any) -> Decimal | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        out = Decimal(str(value))
-    except InvalidOperation:
-        return None
-    return out if out.is_finite() and out > 0 else None
+    """A price or size: a positive, finite number, else None."""
+    out = parse_decimal(value)
+    return out if out is not None and out.is_finite() and out > 0 else None
 
 
 def _get(http: httpx.Client, url: str, what: str, sleep: Callable[[float], None], **kw: Any) -> Any:

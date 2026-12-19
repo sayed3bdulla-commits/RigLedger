@@ -1,8 +1,7 @@
 # Integration research (verified sources)
 
-Researched 2026-10-29. Every endpoint below was read from the platform's own
-published documentation. Clore and Kryptex still haven't answered with real account data; see
-docs/TEST_RESULTS.md. Kryptex bans addresses after bursts of refused requests: never probe it in a loop.
+Researched 2026-10-29. Every endpoint below was read from the platform's own published
+documentation. Kryptex bans addresses after bursts of refused requests: never probe it in a loop.
 
 ## Clore.ai
 
@@ -41,9 +40,9 @@ Consequences for the design:
      `server_config` (observed start = first snapshot seen rented, end = `remaining_time`
      or first snapshot seen not rented). These are labelled **observed / estimated**.
    - Revenue from snapshots × price is an **estimate**, never "actual".
-   - **Actual** Clore revenue comes from (a) manual entry or CSV import of the dashboard's
-     earnings history, and/or (b) reconciled wallet balance deltas. Both are stored with
-     their source and are mutually exclusive in recognition (no double counting).
+   - **Actual** Clore revenue comes from (a) a CSV import of the dashboard's earnings history,
+     and/or (b) reconciled wallet balance deltas. Both are stored with their source and are
+     mutually exclusive in recognition (no double counting).
 3. Effective fee depends on currency + PoH/MFP status, so the fee rate is a per-device
    configurable setting with the documented defaults, not a hard-coded constant.
 
@@ -71,33 +70,36 @@ Endpoints we will use (all GET, `{coin}` e.g. `btc`, `etc`, `rvn`...):
 
 Not provided by the spec: temperatures, fan speeds, power draw, accepted/rejected share
 *rates* per worker, per-worker earnings. Hashrate unit is not stated in the spec; the
-connector must confirm units against a live response before trusting them (Phase 6).
+connector confirms units against a live response before trusting them.
 
 Consequences:
 - Reward-chart rewards (credited) and payouts (paid to wallet) are **the same money at
   two stages**. The accounting engine recognises exactly one of them per device/period
-  according to the configured recognition method (§5 of GPU.md).
+  according to the device's recognition method (`device_rates.mining_recognition`), so the same
+  money is never counted twice.
 - Unpaid balance is shown as "pending", not revenue.
 
 ## Hardware telemetry
 
-Neither platform documents GPU temperature / fan / power endpoints. Telemetry will come
-from an optional agent running `nvidia-smi --query-gpu=... --format=csv` on each rig
-(NVIDIA's official tool), pushing to the API with a per-device token (Phase 6/7).
+Neither platform documents GPU temperature / fan / power endpoints. Telemetry comes from an
+agent running `nvidia-smi --query-gpu=... --format=csv` on each machine (NVIDIA's official
+tool), posting to `/api/telemetry` every minute with a per-machine token. A machine gets its
+token by running the panel's install command, which carries a one-time code. ASICs are read on
+the LAN instead (cgminer API on port 4028, or IceRiver's web page).
 
 ## FX rates
 
-USD is the base currency. The local currency (BHD by default, named by `LOCAL_CURRENCY`) is
-seeded at the BHD peg, 1 BHD = 2.659 USD (0.376 BHD per USD), but the rate is stored as an editable, effective-dated setting rather than hard-coded. Crypto→USD
-prices (CLORE, BTC, mined coins) need a price source; Kryptex exposes
-`/api/v1/coin/{coin}/price/chart` for coins it pools — the source used is recorded with
-every converted amount.
+USD is the base currency. The local currency (any currency, or USD only) is chosen in Settings ›
+General and stored under the token `LOCAL`; its rate to USD is typed there or read once a day
+from open.er-api.com (`GET https://open.er-api.com/v6/latest/USD`, no key). How it is stored:
+[DATABASE.md](DATABASE.md#local-currency). Crypto→USD prices (CLORE, BTC, mined coins) need a
+price source; Kryptex exposes `/api/v1/coin/{coin}/price/chart` for coins it pools. The source
+used is recorded with every converted amount.
 
 ## Salad
 
 Salad (salad.com) rents a gaming PC's GPU by the hour through its Windows-only chef app.
-Decision (2026-12-17): Salad's
-chef terms (§6, item 19) forbid automated use of the site, so **the panel never signs in to
+Design decision: Salad's chef terms (§6, item 19) forbid automated use of the site, so **the panel never signs in to
 Salad, never keeps a Salad cookie and never calls an account endpoint**. What Salad paid is
 the owner's own entry of the app's lifetime earnings («إجمالي الأرباح», USD), for the whole
 account or for one machine (`services/salad.py`).

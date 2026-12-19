@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { BillGapPart } from "../../components/BillGapPart";
 import { EstimatePart } from "../../components/EstimateTag";
+import { ErrorAlert } from "../../components/ui/ErrorAlert";
 import { PartnerName, usePartnerCard } from "../../components/PartnerCard";
 import type { Language } from "../../i18n";
 import { formatCost, formatMoney, kwhUnit, ltr } from "../../lib/format";
@@ -31,6 +32,7 @@ export function DayDetail({ day, kind, partners, partnerId, onClose }: { day: st
   const shares = (detail.data?.by_project ?? []).filter((s) => (!partnerId || String(s.partner_id) === partnerId) && Math.abs(n(s.net_usd)) >= 0.005);
   return (
     <Modal opened={!!day} onClose={onClose} closeOnEscape={!card.isOpen} size="lg" title={t("reports.detail_title", { day: day ? ltr(day) : "" })}>
+      <ErrorAlert error={detail.error} />
       {detail.isPending ? <Loader size="sm" /> : detail.data && (
         <Stack gap="lg">
           <Stack gap="xs">

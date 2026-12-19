@@ -62,11 +62,11 @@ def test_verda_lists_one_card_an_hour_and_leaves_other_products_out(db):
 
 def test_typical_is_the_middle_platform_and_lowest_names_where(db):
     collect(db, Rental())
-    db.add(FxRate(base="BHD", quote="USD", rate=D("2.659574"), source="test",
+    db.add(FxRate(base="LOCAL", quote="USD", rate=D("2.659574"), source="test",
                   as_of=NOW - timedelta(days=1)))
     db.flush()
     data = market.rental(db, NOW + timedelta(minutes=1))
-    assert data["usd_per_bhd"] == D("2.659574")
+    assert data["usd_per_local"] == D("2.659574")
     cards = {c["key"]: c for c in data["cards"]}
     r3090 = cards["rtx3090"]
     got = {p["platform"]: p["median"] for p in r3090["platforms"]}

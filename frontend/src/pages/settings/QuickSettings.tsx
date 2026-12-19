@@ -14,8 +14,8 @@ import { Panel } from "../../components/ui/Panel";
 import { RangePicker } from "../../components/ui/RangePicker";
 import type { Language } from "../../i18n";
 import { sinceText } from "../../layout/AppLayout";
-import { formatDateTime, trimDecimal } from "../../lib/format";
-import { hasSubunit } from "../../lib/panel";
+import { formatDateTime, normalizeAmount, trimDecimal } from "../../lib/format";
+import { hasSubunit, localDecimals, subunitFactor, usdPerLocal } from "../../lib/panel";
 import { useSection } from "../../section";
 
 /** The choices for «اعتبر الجهاز متوقفًا بعد», in minutes (the backend checks again). */
@@ -59,26 +59,35 @@ export function QuickSettings() {
     onSuccess: () => { void qc.invalidateQueries(); notifications.show({ message: t("common.saved") }); },
   });
 
-  // The price in the unit the panel already shows: the local currency's thousandths (fils) per kWh,
-  // the currency itself where it has none, dollars when no rate is known yet.
-  const peg = rate.data?.bhd_usd ? Number(rate.data.bhd_usd) : null;
+  // The price in the unit the panel already shows: the local currency's sub-unit per kWh (fils, halala,
+  // cents), the currency itself where it has none (0 decimals), dollars when no rate is known yet.
+  const peg = usdPerLocal(rate.data?.local_usd);
   const sub = hasSubunit();
-  const scale = peg ? (sub ? 1000 : 1) / peg : 1;
+  const scale = peg ? (subunitFactor() ?? 1) / peg : 1;
   const unit = !peg ? t("settings.quick.unit_usd") : t(sub ? "settings.quick.unit_sub" : "settings.quick.unit_lc");
   const day = today();
   const now = currentTariff(tariffs.data, section, day);
-  const shown = now ? trimDecimal((Number(now.usd_per_kwh) * scale).toFixed(sub && peg ? 3 : 6)) : "";
+  // The typed unit per one of the local currency (1000 fils to the dinar; 1 with no sub-unit).
+  const perLocal = sub ? (subunitFactor() ?? 1) : 1;
+  const digits = sub && peg ? 3 : Math.max(6, localDecimals() + 3);
+  // A price entered in the local currency is shown as entered, never back through a dollar rate.
+  const shown = !now ? "" : peg && now.currency === "LOCAL" && now.amount
+    ? trimDecimal((Number(now.amount) * perLocal).toFixed(digits))
+    : trimDecimal((Number(now.usd_per_kwh) * scale).toFixed(digits));
   const [price, setPrice] = useState<string | null>(null);
   const value = price ?? shown;
   const changed = price !== null && price !== shown;
   const bad = value !== "" && !DECIMAL_RE.test(value);
   const savePrice = useMutation({
     // A new tariff from today, so the days before keep theirs; one that already starts today is put right.
+    // Sent as typed (amount + currency): the server turns a local price into dollars at each day's rate.
     mutationFn: () => {
-      const usd = (Number(value) / scale).toFixed(8);
+      const price = peg
+        ? { amount: trimDecimal((Number(value) / perLocal).toFixed(8)), currency: "LOCAL" as const }
+        : { amount: trimDecimal(Number(value).toFixed(8)), currency: "USD" as const };
       return now && now.effective_from.slice(0, 10) === day
-        ? opsApi.changeTariff(now.id, usd)
-        : opsApi.addTariff({ kind: section, effective_from: day, usd_per_kwh: usd });
+        ? opsApi.changeTariff(now.id, price)
+        : opsApi.addTariff({ kind: section, effective_from: day, ...price });
     },
     onSuccess: () => { setPrice(null); void qc.invalidateQueries(); notifications.show({ message: t("common.saved") }); },
   });
@@ -116,7 +125,7 @@ export function QuickSettings() {
               disabled={!can("edit_operations") || tariffs.isPending} value={value} placeholder="0"
               error={bad ? t("common.invalid_amount") : undefined}
               rightSection={<span className="qs-unit">{unit}</span>} rightSectionWidth={unit.length > 12 ? 104 : 84}
-              onChange={(e) => setPrice(e.currentTarget.value.trim())} />
+              onChange={(e) => setPrice(normalizeAmount(e.currentTarget.value))} />
             {changed && can("edit_operations") && (
               <Button type="submit" size="sm" loading={savePrice.isPending} disabled={bad || value === ""}>{t("common.save")}</Button>
             )}

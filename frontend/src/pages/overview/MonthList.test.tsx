@@ -83,7 +83,7 @@ describe("overview: the month list", () => {
     const dialog = await screen.findByRole("dialog", { name: PAY });
     expect(dialog).toHaveTextContent("$30.00");
     expect(within(dialog).getByLabelText(/المبلغ \(USD\)/)).toHaveValue("30.00");
-    await userEvent.click(within(dialog).getByRole("button", { name: "حفظ" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "تسجيل الدفعة" }));
     const isPost = (c: { method: string; url: string }) => c.method === "POST" && c.url === "/api/dues/pay";
     await waitFor(() => expect(calls.some(isPost)).toBe(true));
     const body = JSON.parse(calls.find(isPost)!.body!);
@@ -103,12 +103,12 @@ describe("overview: the month list", () => {
     const amount = within(dialog).getByLabelText(/المبلغ \(USD\)/);
     await userEvent.clear(amount);
     await userEvent.type(amount, "50");
-    await userEvent.click(within(dialog).getByRole("button", { name: "حفظ" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "تسجيل الدفعة" }));
     expect(dialog).toHaveTextContent("المبلغ أكثر من المستحق.");
     await userEvent.clear(amount);
     await userEvent.type(amount, "12.50");
     await userEvent.type(within(dialog).getByLabelText(/سبب السحب قبل تاريخ الاستحقاق/), "علاج");
-    await userEvent.click(within(dialog).getByRole("button", { name: "حفظ" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "تسجيل الدفعة" }));
     const isPost = (c: { method: string; url: string }) => c.method === "POST" && c.url === "/api/dues/pay";
     await waitFor(() => expect(calls.some(isPost)).toBe(true));
     expect(JSON.parse(calls.find(isPost)!.body!)).toEqual({
@@ -135,7 +135,7 @@ describe("overview: the month list", () => {
     const power = within(await open("/?dues=all")).getByRole("list", { name: "الكهرباء في شهر ديسمبر 2026" });
     await userEvent.click(within(power).getByRole("button", { name: "تم الدفع" }));
     const dialog = await screen.findByRole("dialog", { name: PAY });
-    await userEvent.click(within(dialog).getByRole("button", { name: "حفظ" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "تسجيل الدفعة" }));
     const isPost = (c: { method: string; url: string }) => c.method === "POST" && c.url === "/api/electricity-payments";
     await waitFor(() => expect(calls.some(isPost)).toBe(true));
     expect(JSON.parse(calls.find(isPost)!.body!)).toMatchObject({ project_id: 7, amount_usd: "2.00" });

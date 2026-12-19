@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import threading
+from collections.abc import Callable
 from enum import StrEnum
 
 from argon2 import PasswordHasher
@@ -12,22 +14,49 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from app.models.common import Role
 
 # argon2-cffi defaults follow RFC 9106's "low memory" profile (Argon2id, t=3, m=64 MiB, p=4).
+# Kept as they are: lowering them would weaken every stored hash. The memory is bounded instead by
+# letting only a few hashes run at once (below).
 _hasher = PasswordHasher()
 
 # Verified against when the username does not exist, so response time does not reveal
 # whether an account exists.
 _DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(32))
 
+# Each hash or check holds 64 MiB for a moment. Without a limit a burst of sign-in requests (no
+# account needed: an unknown name is checked against the dummy hash) runs one per worker thread at
+# once, 40 x 64 MiB, far past the API's memory limit. Two at a time is 128 MiB. A request that
+# gets no turn within HASH_WAIT_SECONDS is refused with HashingBusyError (503, try again).
+MAX_CONCURRENT_HASHES = 2
+HASH_WAIT_SECONDS = 5.0
+_hash_slots = threading.BoundedSemaphore(MAX_CONCURRENT_HASHES)
+
+
+class HashingBusyError(RuntimeError):
+    """Every password-hashing slot stayed taken: the server is busy, try again shortly."""
+
+
+def _in_a_slot[T](work: Callable[[], T]) -> T:
+    if not _hash_slots.acquire(timeout=HASH_WAIT_SECONDS):
+        raise HashingBusyError("password hashing is busy")
+    try:
+        return work()
+    finally:
+        _hash_slots.release()
+
 
 def hash_password(password: str) -> str:
-    return _hasher.hash(password)
+    return _in_a_slot(lambda: _hasher.hash(password))
 
 
 def verify_password(password_hash: str | None, password: str) -> bool:
-    try:
-        return _hasher.verify(password_hash or _DUMMY_HASH, password) and password_hash is not None
-    except (VerifyMismatchError, VerificationError, InvalidHashError):
-        return False
+    def check() -> bool:
+        try:
+            return (_hasher.verify(password_hash or _DUMMY_HASH, password)
+                    and password_hash is not None)
+        except (VerifyMismatchError, VerificationError, InvalidHashError):
+            return False
+
+    return _in_a_slot(check)
 
 
 def password_needs_rehash(password_hash: str) -> bool:

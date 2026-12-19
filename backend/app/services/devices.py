@@ -1,13 +1,13 @@
-"""Devices, installed cards, effective-dated operating rates and maintenance (GPU.md §4, §13).
+"""Devices, installed cards, effective-dated operating rates and archiving.
 
-Validation follows GPU.md §13: no negative money/power, prices always carry their period,
+Validation: no negative money/power, prices always carry their period,
 hashrate units must exist and match the algorithm's dimension (an RTX card mining kawpow
 can't be given TH/s-of-SHA256 semantics by accident: Sol/s vs H/s vs graphs/s).
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -23,12 +23,10 @@ from app.models import (
     DeviceRate,
     DeviceStatusSnapshot,
     GpuModel,
-    MaintenanceLog,
 )
 from app.models.common import (
     DeviceStatus,
     DeviceType,
-    MaintenanceKind,
     MiningRecognition,
     OperatingState,
     PricePeriodDb,
@@ -122,31 +120,6 @@ def create_device(db: Session, ctx: AuditContext, *, cards: list[dict[str, Any]]
     return device
 
 
-def update_device(db: Session, ctx: AuditContext, device: Device, **fields: Any) -> Device:
-    if device.status is DeviceStatus.ARCHIVED:
-        raise DeviceError("archived devices are read-only; restore it first")
-    if fields.get("status") == DeviceStatus.ARCHIVED:
-        raise DeviceError("use the archive action to archive a device")
-    if "name" in fields:
-        fields["name"] = fields["name"].strip()
-        clash = db.scalar(select(func.count()).select_from(Device).where(
-            Device.name == fields["name"], Device.id != device.id))
-        if clash:
-            raise DeviceError("a device with this name already exists")
-    for f in MONEY_FIELDS:
-        if f in fields:
-            fields[f] = _non_negative(f, fields[f]) or ZERO
-    before = audit.snapshot(device)
-    for k, v in fields.items():
-        if k in DEVICE_FIELDS:
-            setattr(device, k, v)
-    db.flush()
-    old, new = audit.diff(before, audit.snapshot(device))
-    if new:
-        audit.record(db, ctx, "update", "device", device.id, old, new)
-    return device
-
-
 def archive_device(db: Session, ctx: AuditContext, device: Device, reason: str) -> Device:
     """Archive instead of delete: history (P&L, rentals, revenue) keeps pointing at it."""
     if device.status is DeviceStatus.ARCHIVED:
@@ -187,17 +160,6 @@ def add_card(db: Session, ctx: AuditContext, device: Device, *, gpu_model_id: in
     db.add(card)
     db.flush()
     audit.record(db, ctx, "create", "device_gpu", card.id, None, audit.snapshot(card))
-    return card
-
-
-def remove_card(db: Session, ctx: AuditContext, card: DeviceGpu, removed_on: date) -> DeviceGpu:
-    if card.removed_on is not None:
-        raise DeviceError("card already removed")
-    if card.installed_on and removed_on < card.installed_on:
-        raise DeviceError("removal date is before installation date")
-    card.removed_on = removed_on
-    db.flush()
-    audit.record(db, ctx, "remove", "device_gpu", card.id, None, {"removed_on": removed_on})
     return card
 
 
@@ -267,16 +229,3 @@ def add_rate(db: Session, ctx: AuditContext, device: Device, *, effective_from: 
 # ---------------------------------------------------------------- maintenance
 
 
-def add_maintenance(db: Session, ctx: AuditContext, device: Device, *, occurred_at: datetime,
-                    kind: MaintenanceKind, description: str,
-                    downtime_hours: Any = None) -> MaintenanceLog:
-    if not description.strip():
-        raise DeviceError("a description is required")
-    entry = MaintenanceLog(device_id=device.id, occurred_at=occurred_at, kind=kind,
-                           description=description.strip(),
-                           downtime_hours=_non_negative("downtime hours", downtime_hours),
-                           created_by=ctx.user_id)
-    db.add(entry)
-    db.flush()
-    audit.record(db, ctx, "create", "maintenance_log", entry.id, None, audit.snapshot(entry))
-    return entry

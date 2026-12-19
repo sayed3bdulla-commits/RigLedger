@@ -1,0 +1,27 @@
+{
+  "machinesUi": {
+    "col_machine": "Machine",
+    "col_card": "Card",
+    "col_price": "Price",
+    "col_serial": "Serial number",
+    "col_removed": "Removed",
+    "col_day": "Day",
+    "col_amount": "Amount",
+    "col_usd": "In USD",
+    "col_paid_at": "Paid",
+    "col_txid": "Transaction",
+    "col_actions": "Actions",
+    "delete_of": "Delete the entry of {{day}} for {{machine}}",
+    "manual_intro": "Enter the income your pool shows. It counts as money received, reaches profit and partners' shares, and stays marked as your entry.",
+    "add_rule_submit": "Add rule",
+    "csv_preview_submit": "Preview",
+    "history_failed": "The readings history couldn't be loaded: {{reason}}",
+    "details_failed": "Some of this machine's details couldn't be loaded: {{reason}}",
+    "earnings_failed": "The machines' earnings a day couldn't be loaded: {{reason}}",
+    "rental_failed": "This card's rental prices couldn't be loaded.",
+    "archive": "Archive",
+    "archive_ask": "Archive {{name}}? It leaves every page; its past stays in the totals.",
+    "archive_yes": "Archive",
+    "archived_done": "{{name}} is archived. Bring it back from Records and tools → Archived machines."
+  }
+}

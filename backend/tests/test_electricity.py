@@ -114,13 +114,14 @@ class TestFiguresAgree:
             (s["key"], s["index"]) for s in dash["series"]]
         assert [m["index"] for m in v["machines"]] == [0, 1]
 
-    def test_bhd_and_projection_from_the_stored_rate(self, db, frozen):
+    def test_local_and_projection_from_the_stored_rate(self, db, frozen):
         seed(db)
-        v, _ = view(db, bhd_usd=D("2.5"), projected_month_usd=D("10"), projected_month_kwh=D("100"))
-        assert v["month"]["cost_bhd"] == D("1.600")
-        assert v["projection"] == {"kwh": D("100"), "usd": D("10"), "bhd": D("4.000")}
-        none, _ = view(db, bhd_usd=None)
-        assert none["month"]["cost_bhd"] is None and none["bhd_usd"] is None
+        v, _ = view(db, local_usd=D("2.5"), projected_month_usd=D("10"),
+                    projected_month_kwh=D("100"))
+        assert v["month"]["cost_local"] == D("1.600")
+        assert v["projection"] == {"kwh": D("100"), "usd": D("10"), "local": D("4.000")}
+        none, _ = view(db, local_usd=None)
+        assert none["month"]["cost_local"] is None and none["local_usd"] is None
 
     def test_no_income_no_share(self, db, frozen):
         a = device(db, "Rig-Q", cards=1)

@@ -36,7 +36,7 @@ describe("header: Open Salad", () => {
     const calls = mockApi(routes({ "GET /api/salad": salad([machine("2026-12-10")]) }));
     await renderApp("/");
     await waitFor(() => expect(calls.some((c) => c.url === "/api/salad")).toBe(true));
-    await screen.findByRole("navigation", { name: "main" });
+    await screen.findByRole("navigation", { name: "القائمة" });
     expect(screen.queryByRole("link", { name: /Salad/ })).not.toBeInTheDocument();
   });
 
@@ -44,7 +44,7 @@ describe("header: Open Salad", () => {
     localStorage.setItem("panel-section", "asic");
     const calls = mockApi(routes({ "GET /api/salad": salad([machine(null)]) }));
     await renderApp("/");
-    await screen.findByRole("navigation", { name: "main" });
+    await screen.findByRole("navigation", { name: "القائمة" });
     expect(calls.some((c) => c.url.startsWith("/api/salad"))).toBe(false);
     expect(screen.queryByRole("link", { name: /Salad/ })).not.toBeInTheDocument();
   });
@@ -60,8 +60,8 @@ describe("header: refresh data", () => {
   it("runs a pass without asking for the action password", async () => {
     const calls = mockApi(routes({ "POST /api/sync/run": ok({ accounts: [] }) }));
     await renderApp("/");
-    await userEvent.click(await screen.findByRole("button", { name: "تحديث البيانات" }));
-    expect(await screen.findByText("تم تحديث البيانات.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "اجمع الآن" }));
+    expect(await screen.findByText("جُمعت البيانات.")).toBeInTheDocument();
     const run = calls.find((c) => c.method === "POST" && c.url === "/api/sync/run")!;
     expect(run.headers["X-Action-Password"]).toBeUndefined();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -75,14 +75,26 @@ describe("header: refresh data", () => {
         : { status: 500, body: { detail: "server_error" } }),
     }));
     await renderApp("/");
-    await userEvent.click(await screen.findByRole("button", { name: "تحديث البيانات" }));
+    await userEvent.click(await screen.findByRole("button", { name: "اجمع الآن" }));
     const ask = await screen.findByRole("dialog", { name: "كلمة السر مطلوبة" });
     await userEvent.click(within(ask).getByRole("button", { name: "إلغاء" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.queryByText(/لم يُنفَّذ شيء/)).not.toBeInTheDocument();
     expect(document.querySelector(".mantine-Notification-root")).toBeNull();
     answer = "fail";
-    await userEvent.click(screen.getByRole("button", { name: "تحديث البيانات" }));
+    await userEvent.click(screen.getByRole("button", { name: "اجمع الآن" }));
     expect(await screen.findByText(/500 server_error/)).toBeInTheDocument();
+  });
+});
+
+describe("header: when the status can't be read", () => {
+  it("says so instead of dropping the pill, and warns once when the panel's settings are unreadable", async () => {
+    mockApi(routes({
+      "GET /api/sync/status": () => ({ status: 500, body: { detail: "internal" } }),
+      "GET /api/settings": () => ({ status: 500, body: { detail: "internal" } }),
+    }));
+    await renderApp("/");
+    expect((await screen.findAllByText("تعذّرت قراءة حالة جمع البيانات")).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/تعذّرت قراءة إعدادات اللوحة/)).toBeInTheDocument();
   });
 });

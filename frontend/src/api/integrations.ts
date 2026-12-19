@@ -19,8 +19,6 @@ export interface Rental {
   gpu_count: number | null; money: { usd_per_day: string | null; usd_per_hour: string | null; price_per_day: string | null; received_per_day_usd?: string | null; received_hours?: string | null }; actual_usd: string | null; estimate_usd: string | null; /** What reached the wallet in its window, net of Clore's fee. */ received_usd?: string | null; notes: string | null;
 }
 export interface RentalsOut { rentals: Rental[]; wallets: { name: string; balance: string }[]; wallets_at: string | null }
-/** On DeviceNow: the owner's stop/start choice for this machine. */
-export interface MiningChoice { mining_wanted?: boolean }
 export interface ManualIncome { id: number; device_id: number; device_name: string | null; day: string; amount: string; currency: string; usd: string | null; note: string | null }
 export interface MachineNow {
   id: number; device_id: number; name: string; ip: string | null; ok: boolean; error: string | null; hashrate: string | null; temp_c: string | null; power_w: string | null;
@@ -58,9 +56,8 @@ export interface GpuNow {
   index: number; name: string | null; temp_c: string | null; memory_temp_c: string | null; fan_percent: string | null;
   utilization_percent: string | null; power_w: string | null; memory_used_mb: number | null; memory_total_mb: number | null;
 }
-export interface DeviceNow extends MiningChoice {
+export interface DeviceNow {
   id: number; name: string; device_type?: "gpu_rig" | "asic"; rated_power_w?: number | null; agent_configured: boolean; telemetry_at: string | null; telemetry_fresh: boolean;
-  mining_mode?: "manual" | "automatic"; rental_linked?: boolean;
   /** The installed cards by model, from the inventory (known with or without a reading). */
   cards?: string[];
   state: string; online: boolean | null; state_at: string | null; gpus: GpuNow[];

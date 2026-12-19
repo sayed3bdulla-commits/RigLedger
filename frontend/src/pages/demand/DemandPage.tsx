@@ -65,6 +65,7 @@ export function DemandPage() {
         )} />
 
       {models.error && <Alert color="bad" variant="light" role="alert">{errorMessage(t, models.error)}</Alert>}
+      {cards.error && <Alert color="bad" variant="light" role="alert">{errorMessage(t, cards.error)}</Alert>}
       {models.data && !list.length && <Alert color="warn" variant="light">{t("demandPage.no_models")}</Alert>}
 
       {(loading || model) && (
@@ -87,7 +88,7 @@ export function DemandPage() {
           {model && (
             <div className="dm-row">
               <DemandChart gpu={model.name} name={nameOf(model)} />
-              <BestOption {...choice} cloreFee={cloreFee} power={power} watts={watts} price={tariff}
+              <BestOption {...choice} cloreFee={cloreFee} power={power} watts={watts} price={tariff} cardsFailed={!!cards.error}
                 loading={loading || rental.isPending || cards.isPending} />
             </div>
           )}

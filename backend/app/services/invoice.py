@@ -1,6 +1,6 @@
 """Partner invoices (the owner's requests of 2026-11-28): what one partner earned over a period,
-what came off it, how their cards worked (in days), the electricity at the tariff in BHD and their
-capital; saved with the partner so it is never lost.
+what came off it, how their cards worked (in days), the electricity at the tariff in the local
+currency and their capital; saved with the partner so it is never lost.
 
 - **Period:** [start, end): from a 1st to the next 1st by default. The first due month (November
   2026) starts at the start of the books, as on the dues page, so its invoice adds up to what was
@@ -15,11 +15,13 @@ capital; saved with the partner so it is never lost.
 - **Real bill:** their part of a real electricity bill's gap (landed in the period) is its own
   line under the panel's electricity, with the bill, so a credit to the ticked partners shows.
 - **Saved and live (2026-11-29):** `save` keeps the whole invoice (`PartnerInvoice.data`) under a
-  number. Until its month is paid it follows the books: every read rebuilds it (`refresh`), so it
-  shows today's figures, a paid month's too (the owner, 2026-12-01); `final` only says the month
-  is paid. A change after the payment (its fee, a late reward) is settled on a later month and the
-  invoice says which (`moved`). A payment of a month keeps the month's invoice with the partner
-  (saving one if there is none).
+  number. It follows the books: every read works it out again in memory (`view`; a read writes
+  nothing), so it shows today's figures, a paid month's too (the owner, 2026-12-01); a payment
+  or its undoing stores it (`refresh`). `final` says the month is paid: its local figures then
+  stay at the rate it was made at. A change after the payment (its fee, a late reward) is
+  settled on a later month and the invoice says which (`moved`). A payment of a month keeps the
+  month's invoice with the partner (saving one if there is none).
+- **Local currency:** every local figure is at the rate in force at the period's end.
 """
 
 from __future__ import annotations
@@ -32,10 +34,10 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.money import ZERO
+from app.core.money import ZERO, cents
 from app.core.timeutil import utcnow
 from app.models import DailyDevicePnl, PartnerInvoice
-from app.services import accounting, audit, dues, electricity_bill, exports
+from app.services import accounting, audit, dues, electricity_bill, exports, local_currency
 from app.services.audit import AuditContext
 from app.services.partner_period import partner_period
 
@@ -63,14 +65,14 @@ def default_period(db: Session, month: str) -> tuple[date, date]:
     if not MONTH_RE.match(month):
         raise InvoiceError("month must be YYYY-MM")
     first = dues.month_first(month)
-    if dues.month_from(first) is None:
+    if dues.month_from(first, dues.first_due_month(db)) is None:
         start = db.scalar(select(func.min(DailyDevicePnl.day)))
         first = min(first, start) if start else first
     return first, dues.month_last(month) + timedelta(days=1)
 
 
 def _cents(v: Decimal) -> Decimal:
-    return Decimal(v).quantize(CENT)
+    return cents(v)  # half-up, as every page and PDF shows it
 
 
 def _status(running: bool, line: dict[str, Any] | None) -> str:
@@ -81,9 +83,11 @@ def _status(running: bool, line: dict[str, Any] | None) -> str:
     return "loss" if line and line["status"] == "loss" else "open"
 
 
-def build(db: Session, kind: str, partner_id: int, start: date, end: date) -> dict[str, Any]:
-    """The invoice for [start, end), as JSON-ready values. LookupError: no such partner.
-    InvoiceError: a bad period."""
+def build(db: Session, kind: str, partner_id: int, start: date, end: date,
+          rate: Decimal | None = None) -> dict[str, Any]:
+    """The invoice for [start, end), as JSON-ready values; local figures at `rate`, else at the
+    rate in force at the period's end. LookupError: no such partner. InvoiceError: a bad
+    period."""
     if end <= start:
         raise InvoiceError("the end must be after the start")
     if (end - start).days > MAX_DAYS:
@@ -93,10 +97,11 @@ def build(db: Session, kind: str, partner_id: int, start: date, end: date) -> di
     if start > today:
         raise InvoiceError("the period has not started")
     month = dues.month_key(last)
-    period = partner_period(db, kind, partner_id, start, last)
+    period = partner_period(db, kind, partner_id, start, last, rate)
     line = None
     theirs: dict[str, Any] = {}
-    if dues.FIRST_DUE_MONTH <= month <= dues.running_month(today):
+    first_month = dues.first_due_month(db)
+    if first_month <= month <= dues.running_month(today, first_month):
         theirs = dues.partner_months(db, kind, today).get(partner_id, {})
         line = theirs.get(month)
     whole = line is not None and (start, end) == default_period(db, month)
@@ -126,13 +131,12 @@ def build(db: Session, kind: str, partner_id: int, start: date, end: date) -> di
                         for x in line["lines"] if x["type"] != "fee"]
     total = net + sum((Decimal(a["amount_usd"]) for a in adjustments), ZERO)
     status = _status(last >= today, line)
-    rate = period["electricity"]["bhd_usd"]
+    rate = period["electricity"]["local_usd"]
+    currency = local_currency.current(db)
 
-    def bhd(usd: Decimal | None) -> Decimal | None:
-        """In Bahraini dinars at the stored rate, to the fils."""
-        if not rate or usd is None:
-            return None
-        return (Decimal(usd) / rate).quantize(Decimal("0.001"))
+    def local(usd: Decimal | None) -> Decimal | None:
+        """In the local currency at its stored rate, to its last place."""
+        return local_currency.to_local(db, usd, rate)
 
     payments = [{"on": p["on"], "amount_usd": _cents(p["amount_usd"]), "notes": p["notes"],
                  "early": p["early"], "closes": p["closes"]}
@@ -142,11 +146,14 @@ def build(db: Session, kind: str, partner_id: int, start: date, end: date) -> di
     other_paid = _cents(line["paid_usd"]) - listed if line and status != "paid" else ZERO
     return audit.to_jsonable(exports.plain({
         "partner": period["partner"], "kind": kind, "month": month,
+        # The local currency it was made in: a voided invoice keeps its names and decimals.
+        "local_currency": {**currency.fields(), "is_usd": currency.is_usd,
+                           "subunit_factor": currency.subunit_factor},
         "month_name": {"ar": month_name(month, "ar"), "en": month_name(month, "en")},
         "from": start, "to": end, "last": last, "issued_on": today, "number": None,
         "days": period["days"], "status": status, "whole_month": whole,
         "due_on": dues.due_on(month), "days_left": (dues.due_on(month) - today).days,
-        "paid": ({"usd": line["paid_usd"], "bhd": bhd(line["paid_usd"]), "on": line["paid_on"],
+        "paid": ({"usd": line["paid_usd"], "local": local(line["paid_usd"]), "on": line["paid_on"],
                   "month": month} if status == "paid" else None),
         # The month's own payments: parts, withdrawals before the due date (with the reason) and
         # the press that closed it; what is still open on the month after them.
@@ -162,24 +169,23 @@ def build(db: Session, kind: str, partner_id: int, start: date, end: date) -> di
         "other_paid_usd": other_paid if abs(other_paid) >= CENT else ZERO,
         "open_usd": (_cents(line["open_usd"]) if line and status not in ("paid", "loss")
                      and (payments or abs(other_paid) >= CENT) else None),
-        "open_bhd": (bhd(_cents(line["open_usd"])) if line and status not in ("paid", "loss")
+        "open_local": (local(_cents(line["open_usd"])) if line and status not in ("paid", "loss")
                      and (payments or abs(other_paid) >= CENT) else None),
         "money": {"rental_usd": rental, "mining_usd": revenue - rental, "revenue_usd": revenue,
                   "fees_usd": fees, "platform_fees_usd": platform_fees,
                   "fixed_fee_usd": fixed_fee,
-                  "fixed_fee_bhd": bhd(fixed_fee) if fixed_fee else None,
+                  "fixed_fee_local": local(fixed_fee) if fixed_fee else None,
                   "electricity_usd": power - bill, "bill_usd": bill,
-                  "electricity_bhd": period["electricity"]["cost_bhd"],
-                  "panel_electricity_bhd": (((power - bill) / rate).quantize(Decimal("0.001"))
-                                            if rate else None),
-                  "expenses_usd": other, "net_usd": net, "net_bhd": bhd(net),
-                  "adjustments": adjustments, "total_usd": total, "total_bhd": bhd(total)},
+                  "electricity_local": period["electricity"]["cost_local"],
+                  "panel_electricity_local": local(power - bill),
+                  "expenses_usd": other, "net_usd": net, "net_local": local(net),
+                  "adjustments": adjustments, "total_usd": total, "total_local": local(total)},
         "bills": _bills(db, partner_id, [p["id"] for p in period["projects"]], start, last),
         "electricity": period["electricity"],
         "work": period["work"],
         "recovery": period["recovery"],
         "projects": [{k: p[k] for k in ("id", "name", "deleted", "percent", "kwh",
-                                         "electricity_bhd", "price",
+                                         "electricity_local", "price",
                                          "rental_pct", "mining_pct", "worked_days", "net",
                                          "revenue", "rental_usd", "mining_usd", "electricity")}
                      for p in period["projects"]],
@@ -248,17 +254,34 @@ def live(row: PartnerInvoice) -> bool:
     return row.voided_at is None
 
 
-def refresh(db: Session, row: PartnerInvoice) -> PartnerInvoice:
-    """A saved invoice that is still live, rebuilt from the books as they are now (same number,
-    same issue date). A voided one is left as it is."""
+def _kept_rate(row: PartnerInvoice) -> Decimal | None:
+    """The rate a paid (final) invoice was made at: its local figures stay as they were sent."""
+    if not row.data.get("final"):
+        return None
+    kept = (row.data.get("electricity") or {}).get("local_usd")
+    return Decimal(str(kept)) if kept not in (None, "") else None
+
+
+def view(db: Session, row: PartnerInvoice) -> dict[str, Any]:
+    """A saved invoice as it reads now, worked out without writing anything (what a GET shows):
+    a live one rebuilt from the books (same number, same issue date; a paid one at the rate it
+    was made at), a voided one as it was kept."""
     if not live(row):
-        return row
+        return row.data
     try:
-        built = build(db, row.kind, row.partner_id, row.period_start, row.period_end)
+        built = build(db, row.kind, row.partner_id, row.period_start, row.period_end,
+                      _kept_rate(row))
     except (InvoiceError, LookupError):
-        return row  # kept as it was rather than lost
-    row.data = _issue(built, row.number, row.data["issued_on"])
-    db.flush()
+        return row.data  # kept as it was rather than lost
+    return _issue(built, row.number, row.data["issued_on"])
+
+
+def refresh(db: Session, row: PartnerInvoice) -> PartnerInvoice:
+    """A saved invoice that is still live, rebuilt from the books and stored (`view`), after a
+    payment or its undoing. A voided one is left as it is."""
+    if live(row):
+        row.data = view(db, row)
+        db.flush()
     return row
 
 
@@ -315,8 +338,8 @@ def void(db: Session, ctx: AuditContext, row: PartnerInvoice, reason: str) -> Pa
     return row
 
 
-def summary(row: PartnerInvoice) -> dict[str, Any]:
-    d = row.data
+def summary(row: PartnerInvoice, data: dict[str, Any] | None = None) -> dict[str, Any]:
+    d = data if data is not None else row.data
     return {"id": row.id, "number": row.number, "kind": row.kind, "partner_id": row.partner_id,
             "partner": d["partner"]["name"], "month": d["month"],
             "month_name": d["month_name"], "from": row.period_start, "to": row.period_end,
@@ -327,14 +350,13 @@ def summary(row: PartnerInvoice) -> dict[str, Any]:
 
 
 def listing(db: Session, kind: str, partner_id: int | None = None) -> list[dict[str, Any]]:
-    """Saved invoices, newest period first. With a partner, their live ones are brought up to date
-    first, so the totals listed are today's."""
+    """Saved invoices, newest period first. With a partner, their live ones are worked out as the
+    books are now (in memory: a read writes nothing), so the totals listed are today's."""
     query = select(PartnerInvoice).where(PartnerInvoice.kind == kind)
     if partner_id is not None:
         query = query.where(PartnerInvoice.partner_id == partner_id)
     rows = list(db.scalars(query.order_by(PartnerInvoice.period_start.desc(),
                                           PartnerInvoice.id.desc())))
-    if partner_id is not None:
-        for row in rows:
-            refresh(db, row)
-    return [audit.to_jsonable(summary(r)) for r in rows]
+    if partner_id is None:
+        return [audit.to_jsonable(summary(r)) for r in rows]
+    return [audit.to_jsonable(summary(r, view(db, r))) for r in rows]

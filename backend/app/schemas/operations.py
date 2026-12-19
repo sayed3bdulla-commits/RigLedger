@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from ipaddress import IPv4Address, IPv6Address
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -36,15 +35,6 @@ class ORM(BaseModel):
 # ---------------------------------------------------------------- devices
 
 
-class CardIn(BaseModel):
-    gpu_model_id: int | None = None
-    slot: int | None = Field(default=None, ge=0, le=64)
-    serial_number: str | None = Field(default=None, max_length=64)
-    purchase_price_usd: Money = usd()
-    installed_on: date | None = None
-    notes: str | None = Field(default=None, max_length=2000)
-
-
 class CardOut(ORM):
     id: int
     gpu_model_id: int | None
@@ -59,47 +49,6 @@ class CardOut(ORM):
     # Its one name on every page, and its model (services/card_names.py).
     name: str | None = None
     model: str | None = None
-
-
-class EditionIn(BaseModel):
-    """The owner's maker and edition of a card; the panel writes the rest of its name."""
-
-    brand: str | None = Field(default=None, max_length=32)
-    edition: str | None = Field(default=None, max_length=48)
-
-
-class CardRemoveIn(BaseModel):
-    removed_on: date
-
-
-class DeviceIn(BaseModel):
-    name: str = Name
-    device_type: DeviceType
-    manufacturer: str | None = Field(default=None, max_length=64)
-    model: str | None = Field(default=None, max_length=128)
-    other_components_cost_usd: Money = usd()
-    assembly_cost_usd: Money = usd()
-    shipping_customs_cost_usd: Money = usd()
-    internal_ip: IPv4Address | IPv6Address | None = None
-    purchased_on: date | None = None
-    commissioned_on: date | None = None
-    notes: str | None = Field(default=None, max_length=2000)
-    cards: list[CardIn] = Field(default_factory=list, max_length=32)
-
-
-class DeviceUpdateIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    name: str | None = Field(default=None, min_length=1, max_length=128)
-    manufacturer: str | None = Field(default=None, max_length=64)
-    model: str | None = Field(default=None, max_length=128)
-    status: DeviceStatus | None = None
-    other_components_cost_usd: Money | None = usd(None)
-    assembly_cost_usd: Money | None = usd(None)
-    shipping_customs_cost_usd: Money | None = usd(None)
-    internal_ip: IPv4Address | IPv6Address | None = None
-    purchased_on: date | None = None
-    commissioned_on: date | None = None
-    notes: str | None = Field(default=None, max_length=2000)
 
 
 class ReasonIn(BaseModel):
@@ -148,13 +97,6 @@ class RateOut(ORM):
     created_at: datetime
 
 
-class MaintenanceIn(BaseModel):
-    occurred_at: datetime
-    kind: MaintenanceKind
-    description: str = Field(min_length=1, max_length=4000)
-    downtime_hours: Money | None = Field(default=None, ge=0, le=100_000)
-
-
 class MaintenanceOut(ORM):
     id: int
     occurred_at: datetime
@@ -197,94 +139,48 @@ class DeviceOut(ORM):
         return None if v is None else str(v)
 
 
-# ---------------------------------------------------------------- catalog
-
-
-class GpuModelIn(BaseModel):
-    manufacturer: str = Field(min_length=1, max_length=32)
-    series: str | None = Field(default=None, max_length=64)
-    model_name: str = Field(min_length=1, max_length=64)
-    architecture: str | None = Field(default=None, max_length=32)
-    vram_gb: int = Field(gt=0, le=1024)
-    memory_type: str | None = Field(default=None, max_length=16)
-    reference_power_w: int | None = Field(default=None, gt=0, le=10_000)
-    release_year: int | None = Field(default=None, ge=1990, le=2100)
-    spec_source: str | None = Field(default=None, max_length=2000)
-    spec_as_of: date | None = None
-    notes: str | None = Field(default=None, max_length=2000)
-
-
-class GpuModelUpdateIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    memory_type: str | None = Field(default=None, max_length=16)
-    reference_power_w: int | None = Field(default=None, gt=0, le=10_000)
-    spec_source: str | None = Field(default=None, max_length=2000)
-    spec_as_of: date | None = None
-    notes: str | None = Field(default=None, max_length=2000)
-
-
-class GpuModelOut(ORM):
-    id: int
-    manufacturer: str
-    series: str | None
-    model_name: str
-    architecture: str | None
-    vram_gb: int
-    memory_type: str | None
-    reference_power_w: int | None
-    release_year: int | None
-    spec_source: str | None
-    spec_as_of: date | None
-    is_builtin: bool
-    notes: str | None
-
-
-class ReferenceHashrateIn(BaseModel):
-    gpu_model_id: int | None = None
-    algorithm: str = Field(min_length=1, max_length=32)
-    coin: str | None = Field(default=None, max_length=32)
-    hashrate: Money = Field(gt=0)
-    unit: str = Field(min_length=1, max_length=16)
-    power_w: int | None = Field(default=None, gt=0, le=100_000)
-    settings_note: str | None = Field(default=None, max_length=2000)
-    source: str = Field(min_length=1, max_length=2000)
-    source_date: date
-
-
-class ReferenceHashrateOut(ORM):
-    id: int
-    gpu_model_id: int | None
-    algorithm: str
-    coin: str | None
-    hashrate: Dec
-    unit: str
-    power_w: int | None
-    settings_note: str | None
-    source: str
-    source_date: date
-
-
 # ---------------------------------------------------------------- operations
 
 
+# A price or amount as entered: in USD or in the install's local currency ("BHD" from an older
+# client is the local currency).
+EnteredCurrency = Literal["USD", "LOCAL", "BHD"]
+
+
+def _local(v: str) -> str:
+    return "LOCAL" if v == "BHD" else v
+
+
 class TariffIn(BaseModel):
+    """The price per kWh as entered: `amount` in `currency`. An older client sends only
+    `usd_per_kwh` (a USD price)."""
     effective_from: date
     kind: Literal["gpu", "asic"] = "gpu"
-    usd_per_kwh: Money = Field(ge=0, le=100)
+    amount: Money | None = Field(default=None, ge=0, le=100_000)
+    currency: EnteredCurrency = "USD"
+    usd_per_kwh: Money | None = Field(default=None, ge=0, le=100)
     notes: str | None = Field(default=None, max_length=2000)
+
+    _currency = field_validator("currency")(_local)
 
 
 class TariffChangeIn(BaseModel):
     """A price entered wrong, put right where it stands: everything from its date follows."""
-    usd_per_kwh: Money = Field(ge=0, le=100)
+    amount: Money | None = Field(default=None, ge=0, le=100_000)
+    currency: EnteredCurrency | None = None  # None: the tariff's own
+    usd_per_kwh: Money | None = Field(default=None, ge=0, le=100)
     notes: str | None = Field(default=None, max_length=2000)
+
+    _currency = field_validator("currency")(lambda v: None if v is None else _local(v))
 
 
 class TariffOut(ORM):
     id: int
     kind: str
     effective_from: date
-    usd_per_kwh: Dec
+    amount: Dec
+    currency: str
+    usd_per_kwh: Dec  # at the rate of its first day (a local price moves with the rate)
     notes: str | None
     created_at: datetime
 
@@ -293,12 +189,17 @@ class ExpenseIn(BaseModel):
     incurred_on: date
     category: ExpenseCategory
     description: str = Field(min_length=1, max_length=2000)
-    amount_usd: Money = Field(gt=0, max_digits=20, decimal_places=8)
+    # As entered: `amount` in `currency`; an older client sends only `amount_usd`.
+    amount: Money | None = Field(default=None, gt=0, max_digits=20, decimal_places=8)
+    currency: EnteredCurrency = "USD"
+    amount_usd: Money | None = Field(default=None, gt=0, max_digits=20, decimal_places=8)
     allocation: ExpenseAllocation
     device_id: int | None = None
     asset_id: int | None = None
     allocation_detail: dict[str, Any] | None = None
     reference: str | None = Field(default=None, max_length=128)
+
+    _currency = field_validator("currency")(_local)
 
 
 class ExpenseOut(ORM):
@@ -306,6 +207,8 @@ class ExpenseOut(ORM):
     incurred_on: date
     category: ExpenseCategory
     description: str
+    amount: Dec
+    currency: str
     amount_usd: Dec
     allocation: ExpenseAllocation
     device_id: int | None

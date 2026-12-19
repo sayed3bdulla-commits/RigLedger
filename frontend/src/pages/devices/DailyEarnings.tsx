@@ -5,9 +5,8 @@ import { useTranslation } from "react-i18next";
 import { intApi } from "../../api/integrations";
 import type { EarningBasis } from "../../api/project";
 import type { Language } from "../../i18n";
+import { REFRESH_MS } from "../../lib/figures";
 import { formatMoney } from "../../lib/format";
-
-const REFRESH_MS = 60_000;
 
 export function useEarnings() {
   return useQuery({ queryKey: ["int", "earnings"], queryFn: intApi.earnings, refetchInterval: REFRESH_MS });

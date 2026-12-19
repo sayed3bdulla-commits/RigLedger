@@ -35,15 +35,8 @@
 .ov-pulse-totals dd.ov-loss { color: var(--gp-bad); }
 .ov-balance { display: inline-flex; align-items: baseline; gap: 8px; }
 .ov-balance b { font-family: var(--gp-font-display); font-size: 1.125rem; color: var(--gp-ink); }
-.ov-tip {
-  min-inline-size: 170px;
-  padding: 8px 10px;
-  border: 1px solid var(--gp-line);
-  border-radius: 10px;
-  background: var(--gp-raise);
-  box-shadow: var(--gp-shadow);
-  font-size: 0.8125rem;
-}
+/* The box is the UI kit's .gp-tip; only its size and contents here. */
+.ov-tip { min-inline-size: 170px; }
 .ov-tip-head { margin-block-end: 4px; color: var(--gp-ink-2); }
 .ov-tip ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .ov-tip li { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 8px; }

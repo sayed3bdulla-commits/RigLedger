@@ -1,10 +1,12 @@
 [Unit]
-Description=GPU platform database backup
+Description=RigLedger database backup
 After=postgresql.service
 Requires=postgresql.service
 
 [Service]
 Type=oneshot
+# Root, because it hands the dump from the postgres user to the gpubackup group (runuser, chgrp);
+# no sandboxing: pg_dump through runuser and chgrp must keep working.
 ExecStart=/opt/gpu-platform/bin/gpu-backup.sh
 # Stay out of the way of mining and rentals.
 Nice=15

@@ -9,12 +9,12 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 import httpx
 
-from app.integrations.base import IntegrationError, request_json
+from app.integrations.base import IntegrationError, parse_decimal, request_json
 from app.models.common import RentalType
 
 BASE = "https://api.clore.ai/v1"
@@ -53,15 +53,6 @@ def ms_to_datetime(value: Any) -> datetime | None:
     if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
         return None
     return datetime.fromtimestamp(value / 1000, tz=UTC)
-
-
-def to_decimal(value: Any) -> Decimal | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        return Decimal(str(value))
-    except InvalidOperation:
-        return None
 
 
 @dataclass(frozen=True)
@@ -127,7 +118,7 @@ class CloreClient:
 
 
 def parse_tenant(raw: dict[str, Any]) -> Tenant | None:
-    price = to_decimal(raw.get("price"))
+    price = parse_decimal(raw.get("price"))
     currency = raw.get("currency")
     if price is None or not isinstance(currency, str):
         return None
@@ -155,7 +146,7 @@ def parse_server(raw: dict[str, Any], config: dict[str, Any] | None = None) -> S
     if is_rented and not tenants:
         # Older orders may carry only the aggregate price.
         for name, value in (raw.get("rented_price_by_currency") or {}).items():
-            price = to_decimal(value)
+            price = parse_decimal(value)
             if price is not None:
                 tenants.append(
                     Tenant(
@@ -176,7 +167,7 @@ def parse_server(raw: dict[str, Any], config: dict[str, Any] | None = None) -> S
         total_gpus=raw.get("total_gpus") if isinstance(raw.get("total_gpus"), int) else None,
         ends_at=ms_to_datetime(raw.get("remaining_time")),
         price_per_day={
-            currency_code(k): str(v) for k, v in pricing.items() if to_decimal(v) is not None
+            currency_code(k): str(v) for k, v in pricing.items() if parse_decimal(v) is not None
         },
         tenants=tenants,
     )

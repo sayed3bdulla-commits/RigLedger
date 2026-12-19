@@ -1,0 +1,7 @@
+{
+  "moneyUi": {
+    "currency": "Currency",
+    "reason_undone": "undone (the last action was reversed)",
+    "reason_fee_changed": "replaced when the fee rules changed"
+  }
+}

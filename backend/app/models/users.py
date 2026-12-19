@@ -24,7 +24,7 @@ class User(IdMixin, TimestampMixin, Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("username = lower(username)", name="username_lowercase"),
-        # Exactly one bootstrap/primary admin is not enforced here: GPU.md asks for one
+        # Exactly one bootstrap/primary admin is not enforced here: the panel has one owner
         # admin account, but a second admin may be needed for recovery. Enforced in service.
         Index("uq_users_one_owner", "is_owner", unique=True, postgresql_where=text("is_owner")),
     )

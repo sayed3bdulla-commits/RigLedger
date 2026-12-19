@@ -1,7 +1,7 @@
 import { Skeleton } from "@mantine/core";
 import { useId, type ReactNode } from "react";
 
-import { EstimateTag, type EstimateSource } from "../EstimateTag";
+import { EstimateTag } from "../EstimateTag";
 
 /** The colour of the card's thin top edge. */
 export type KpiAccent = "blue" | "green" | "violet" | "amber" | "red" | "none";
@@ -22,7 +22,7 @@ export function KpiCard({
   accent?: KpiAccent;
   hero?: boolean;
   loading?: boolean;
-  estimate?: boolean | EstimateSource | null;
+  estimate?: boolean;
   /** A loss: the value takes the bad colour (the minus sign stays in the text). */
   negative?: boolean;
   icon?: ReactNode;
@@ -39,7 +39,7 @@ export function KpiCard({
       <div className="gp-kpi-head">
         <div className="gp-kpi-label">
           <span id={labelId}>{label}</span>
-          {estimate && <EstimateTag source={typeof estimate === "object" ? estimate : null} />}
+          {estimate && <EstimateTag />}
         </div>
         {icon && <span className="gp-kpi-icon" aria-hidden>{icon}</span>}
       </div>

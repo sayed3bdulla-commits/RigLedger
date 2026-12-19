@@ -87,7 +87,7 @@ class DeviceStatus(enum.StrEnum):
 
 
 class OperatingState(enum.StrEnum):
-    """State observed on a platform at a point in time (GPU.md §2)."""
+    """State observed on a platform at a point in time."""
 
     AVAILABLE = "available"
     LISTED = "listed"
@@ -133,7 +133,7 @@ class RevenueSource(enum.StrEnum):
 
 
 class MiningRecognition(enum.StrEnum):
-    """Which single source is recognised as mining revenue for a device (GPU.md §5)."""
+    """Which single source is recognised as mining revenue for a device."""
 
     PLATFORM_REPORTED = "platform_reported"
     WALLET_PAYOUT = "wallet_payout"

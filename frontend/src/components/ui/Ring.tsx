@@ -1,4 +1,4 @@
-import { useEffect, useState, type FocusEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 
 /** One slice: `value` sizes it, `display` is how its value reads in the centre and the list. */
 export interface RingSlice { key: string; value: number; fill: string; label: string; display: string }
@@ -38,6 +38,19 @@ export function Ring({ slices, size, thickness, centre, active, onActive, label,
     return arc;
   });
   const on = arcs.find((a) => a.key === active);
+  // One tab stop for the whole ring; the arrow keys (and Home/End) move between its slices.
+  const refs = useRef<(SVGCircleElement | null)[]>([]);
+  const activeIndex = arcs.findIndex((a) => a.key === active);
+  const tabStop = activeIndex >= 0 ? activeIndex : 0;
+  const move = (e: KeyboardEvent<SVGCircleElement>, index: number) => {
+    const last = arcs.length - 1;
+    const next = e.key === "ArrowRight" || e.key === "ArrowDown" ? (index + 1) % arcs.length
+      : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (index - 1 + arcs.length) % arcs.length
+      : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    refs.current[next]?.focus();
+  };
   const pct = (v: number) => `${v >= 10 || v === 0 ? Math.round(v) : v.toFixed(1)}%`;
 
   return (
@@ -46,12 +59,12 @@ export function Ring({ slices, size, thickness, centre, active, onActive, label,
         onMouseLeave={() => onActive(null)}>
         <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
           <circle className="gp-ring-track" cx={size / 2} cy={size / 2} r={r} strokeWidth={thickness} />
-          {arcs.map((a) => (
-            <circle key={a.key} className="gp-ring-slice" cx={size / 2} cy={size / 2} r={r} pathLength={100}
+          {arcs.map((a, i) => (
+            <circle key={a.key} ref={(el) => { refs.current[i] = el; }} className="gp-ring-slice" cx={size / 2} cy={size / 2} r={r} pathLength={100}
               stroke={a.fill} strokeWidth={a.key === active ? thickness + 8 : thickness}
               strokeDasharray={`${drawn ? a.len : 0} ${drawn ? 100 - a.len : 100}`} strokeDashoffset={-a.start}
               data-active={a.key === active || undefined} data-dim={(on && a.key !== active) || undefined}
-              tabIndex={0} role="img" aria-label={`${a.label}: ${a.display}${shares ? ` (${pct(a.share)})` : ""}`}
+              tabIndex={i === tabStop ? 0 : -1} role="img" onKeyDown={(e) => move(e, i)} aria-label={`${a.label}: ${a.display}${shares ? ` (${pct(a.share)})` : ""}`}
               onMouseEnter={() => onActive(a.key)} onFocus={() => onActive(a.key)} onBlur={() => onActive(null)}
               onClick={() => onActive(a.key === active ? null : a.key)} />
           ))}
@@ -75,10 +88,10 @@ export function Ring({ slices, size, thickness, centre, active, onActive, label,
   );
 }
 
-/** Props for a list row that points at its slice: hovering or focusing it lifts the slice. */
+/** Props for a list row that points at its slice: hovering it lifts the slice. Not a tab stop of its
+ *  own: the row already says its value, and the ring has its own (one) tab stop. */
 export function ringRow(key: string, active: string | null, onActive: (key: string | null) => void) {
   return {
-    tabIndex: 0,
     "data-active": key === active || undefined,
     "data-dim": (active !== null && key !== active) || undefined,
     onMouseEnter: () => onActive(key),

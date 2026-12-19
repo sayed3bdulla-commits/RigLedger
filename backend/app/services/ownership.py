@@ -1,4 +1,4 @@
-"""Partners, ownable assets, contributions and ownership versions (GPU.md §3).
+"""Partners, ownable assets, contributions and ownership versions.
 
 Ownership is per asset. A version is a full set of partner percentages for one asset from
 `effective_from` on; it must sum to exactly 100. Two methods:
@@ -10,14 +10,13 @@ Contributions are append-only; a correction is a new row referencing the correct
 
 from __future__ import annotations
 
-from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.money import ZERO, allocate, percentages_from_contributions, to_decimal
+from app.core.money import ZERO, allocate, to_decimal
 from app.models import Asset, Contribution, Device, DeviceGpu, OwnershipShare, Partner
 from app.models.common import AssetKind, OwnershipMethod
 from app.services import audit
@@ -129,12 +128,6 @@ def contribution_totals(db: Session, asset_id: int, as_of: date) -> dict[int, De
     return {pid: total for pid, total in rows if total > 0}
 
 
-def contribution_percentages(db: Session, asset_id: int, as_of: date) -> dict[int, Decimal]:
-    """Exact percentages (not rounded) — for display/preview."""
-    totals = contribution_totals(db, asset_id, as_of)
-    return percentages_from_contributions(totals) if totals else {}
-
-
 # ---------------------------------------------------------------- ownership versions
 
 
@@ -200,9 +193,3 @@ def ownership_on(db: Session, asset_id: int, day: date, *, before: bool = False
     ).order_by(OwnershipShare.partner_id)))
 
 
-def ownership_versions(db: Session, asset_id: int) -> list[tuple[date, list[OwnershipShare]]]:
-    grouped: dict[date, list[OwnershipShare]] = defaultdict(list)
-    for s in db.scalars(select(OwnershipShare).where(OwnershipShare.asset_id == asset_id)
-                        .order_by(OwnershipShare.effective_from.desc(), OwnershipShare.partner_id)):
-        grouped[s.effective_from].append(s)
-    return list(grouped.items())

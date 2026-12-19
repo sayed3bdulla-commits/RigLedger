@@ -8,10 +8,10 @@ import { useTranslation } from "react-i18next";
 import { partnersApi, type InvoiceData, type SavedInvoice } from "../api/partners";
 import { useAuth } from "../auth/AuthProvider";
 import type { Language } from "../i18n";
-import { formatDay, formatMoney, isLoss, kwhUnit, monthName } from "../lib/format";
-import { formatNumber, useScheme } from "../lib/figures";
+import { formatDay, formatMoney, isLoss, kwhUnit, locale, monthName } from "../lib/format";
+import { formatNumber, n, useScheme } from "../lib/figures";
 import { useSection } from "../section";
-import { hasSubunit } from "../lib/panel";
+import { hasSubunit, localDecimals, localIsUsd, panelZone, subunitFactor } from "../lib/panel";
 import { InvoiceNotes } from "./InvoiceNotes";
 import { seriesColor } from "./ui/series";
 import { FigureTile } from "./ui/FigureTile";
@@ -21,7 +21,6 @@ import { ErrorAlert } from "./ui/ErrorAlert";
 /** Whose invoice for which month; `justPaid` when it opens right after «تم الدفع». */
 export interface InvoiceTarget { partnerId: number; name: string; month: string; justPaid?: boolean }
 
-const n = (v: string | null | undefined) => Number(v ?? 0);
 /** An invoice that isn't final is read again every minute, so it shows the books as they are. */
 const LIVE_MS = 60_000;
 
@@ -34,12 +33,14 @@ export function dueText(t: TFunction, lang: Language, dueOn: string, daysLeft: n
 }
 const OTHER = 99; // seriesColor past the palette: the grey of "the rest"
 
-/** A price per kWh: at least 3 decimals, at most 6, trailing zeros dropped. */
-export function rateText(v: string | null | undefined): string {
+/** A price per kWh or a rate: at least `min` decimals (3 by default; a local price takes the
+ *  currency's own places), at most 6, trailing zeros dropped. */
+export function rateText(v: string | null | undefined, min = 3): string {
   if (v === null || v === undefined) return "—";
   const fixed = Number(v).toFixed(6).replace(/0+$/, "");
   const [whole, frac = ""] = fixed.split(".");
-  return `${whole}.${frac.padEnd(3, "0")}`;
+  const places = frac.padEnd(min, "0");
+  return places ? `${whole}.${places}` : whole;
 }
 
 function Status({ inv, voided }: { inv: InvoiceData; voided?: boolean }) {
@@ -74,18 +75,21 @@ function Body({ inv, voided, notes }: { inv: InvoiceData; voided?: boolean; note
   const scheme = useScheme();
   const money = (v: string | number) => formatMoney(String(v), lang);
   const minus = (v: string) => (n(v) === 0 ? money(v) : money(String(-n(v))));
-  const bhd = (v: string | null) => (v === null ? "—" : t("electricity.rings.bhd", { value: formatNumber(v, lang, 3) }));
+  // The local currency to its own places; when it is the dollar the dollar figure says it already.
+  const usdOnly = localIsUsd();
+  const local = (v: string | null) => (v === null ? "—" : t("electricity.rings.local", { value: formatNumber(v, lang, localDecimals()) }));
+  const lrate = (v: string | null | undefined) => rateText(v, Math.max(localDecimals(), 2));
   const pct = (v: string | null) => (v === null ? "—" : `${formatNumber(v, lang, 1)}%`);
   const days = (v: string) => t("invoice.days_v", { d: formatNumber(v, lang, 1) });
   // An ASIC only mines: nothing about renting shows on its side (the owner, round 5).
   const asic = inv.kind === "asic";
-  // The same amount in dinars, after a label: «صافي الربح (9.274 د.ب)».
-  const inBhd = (v: string | null | undefined) => (v ? ` (${bhd(v)})` : "");
+  // The same amount in the local currency, after a label: «صافي الربح (9.274 د.ب)».
+  const inLocal = (v: string | null | undefined) => (v && !usdOnly ? ` (${local(v)})` : "");
   const kwh = (v: string) => `${formatNumber(v, lang, 1)} ${kwhUnit(lang)}`;
   const { money: m, electricity: power, work, recovery: rec } = inv;
   const others = Math.max(n(power.project_kwh) - n(power.kwh), 0);
   const priced = inv.projects.find((p) => p.price.source !== "tariff");
-  const tariff = priced?.price.bhd_per_kwh ?? power.tariff_bhd_per_kwh;
+  const tariff = priced?.price.local_per_kwh ?? power.tariff_local_per_kwh;
   const sources = [...new Set(inv.projects.map((p) => p.price.source))];
   const occupancy = work.rental_pct === null ? null : String(n(work.rental_pct) + n(work.mining_pct));
   const left = rec.days_left;
@@ -96,18 +100,18 @@ function Body({ inv, voided, notes }: { inv: InvoiceData; voided?: boolean; note
     ...(asic ? [] : [{ label: t("invoice.rental"), value: money(m.rental_usd) }]),
     { label: t("invoice.mining"), value: money(m.mining_usd) },
     { label: t("invoice.revenue"), value: money(m.revenue_usd), strong: true },
-    { label: `${t("invoice.fees")}${m.fixed_fee_bhd ? ` (${bhd(m.fixed_fee_bhd)})` : ""}`, value: minus(m.fees_usd), tone: "muted" },
-    { label: `${t("invoice.electricity")} (${bhd(bill ? m.panel_electricity_bhd ?? null : m.electricity_bhd)})`, value: minus(m.electricity_usd), tone: "muted" },
+    { label: `${t("invoice.fees")}${inLocal(m.fixed_fee_local)}`, value: minus(m.fees_usd), tone: "muted" },
+    { label: `${t("invoice.electricity")}${usdOnly ? "" : ` (${local(bill ? m.panel_electricity_local ?? null : m.electricity_local)})`}`, value: minus(m.electricity_usd), tone: "muted" },
     // their part of a real bill's difference: a credit when the bill came in under the panel's figure
     ...(bill ? [{ label: t("invoice.bill"), value: minus(m.bill_usd!), tone: bill < 0 ? "good" as const : "muted" as const }] : []),
     { label: t("invoice.expenses"), value: minus(m.expenses_usd), tone: "muted" },
-    { label: `${t("invoice.net")}${inBhd(m.net_bhd)}`, value: money(m.net_usd), strong: true },
+    { label: `${t("invoice.net")}${inLocal(m.net_local)}`, value: money(m.net_usd), strong: true },
     ...m.adjustments.map((a) => ({
       label: a.type === "price_diff" ? t("invoice.price_diff") : t(`duesPage.line_${a.type}`, { month: monthName(a.month, lang) }),
       value: money(a.amount_usd),
     })),
   ];
-  if (m.adjustments.length > 0) statement.push({ label: `${t("invoice.total")}${inBhd(m.total_bhd)}`, value: money(m.total_usd), strong: true });
+  if (m.adjustments.length > 0) statement.push({ label: `${t("invoice.total")}${inLocal(m.total_local)}`, value: money(m.total_usd), strong: true });
   const parts = payments.filter((x) => !x.closes);
   for (const x of parts) {
     statement.push({ label: t(x.early ? "duesPage.pay_early" : "duesPage.pay_part", { day: formatDay(x.on, lang) }), value: money(x.amount_usd), tone: "good",
@@ -116,12 +120,12 @@ function Body({ inv, voided, notes }: { inv: InvoiceData; voided?: boolean; note
   if (n(inv.other_paid_usd) !== 0) statement.push({ label: t("invoice.other_paid"), value: money(inv.other_paid_usd!), tone: "good" });
   const close = payments.find((x) => x.closes);
   if (inv.paid && close && parts.length > 0) statement.push({ label: t("duesPage.pay_rest", { day: formatDay(close.on, lang) }), value: money(close.amount_usd), tone: "good" });
-  else if (inv.paid) statement.push({ label: `${t("invoice.paid_line", { day: inv.paid.on ? formatDay(inv.paid.on, lang) : monthName(inv.month, lang) })}${inBhd(inv.paid.bhd)}`, value: money(inv.paid.usd), tone: "good" });
+  else if (inv.paid) statement.push({ label: `${t("invoice.paid_line", { day: inv.paid.on ? formatDay(inv.paid.on, lang) : monthName(inv.month, lang) })}${inLocal(inv.paid.local)}`, value: money(inv.paid.usd), tone: "good" });
   if (inv.paid && inv.moved) {
     // changed after it was paid: settled on a later month's due
     statement.push({ label: t(n(inv.moved.usd) < 0 ? "invoice.moved_off" : "invoice.moved_on", { month: inv.moved.month_name[lang] }), value: money(inv.moved.usd), tone: "muted" });
   }
-  if (!inv.paid && inv.open_usd != null) statement.push({ label: `${t("invoice.open_left", { day: inv.due_on ? formatDay(inv.due_on, lang) : "" })}${inBhd(inv.open_bhd)}`, value: money(inv.open_usd), strong: true });
+  if (!inv.paid && inv.open_usd != null) statement.push({ label: `${t("invoice.open_left", { day: inv.due_on ? formatDay(inv.due_on, lang) : "" })}${inLocal(inv.open_local)}`, value: money(inv.open_usd), strong: true });
 
   return (
     <div className="inv">
@@ -140,10 +144,10 @@ function Body({ inv, voided, notes }: { inv: InvoiceData; voided?: boolean; note
       </header>
 
       <section className="gp-panel inv-figures" aria-label={t("invoice.statement")}>
-        <FigureTile tone="hero" label={t("invoice.k_net")} value={money(m.net_usd)} negative={isLoss(m.net_usd)} sub={m.net_bhd ? bhd(m.net_bhd) : undefined} />
+        <FigureTile tone="hero" label={t("invoice.k_net")} value={money(m.net_usd)} negative={isLoss(m.net_usd)} sub={m.net_local && !usdOnly ? local(m.net_local) : undefined} />
         <FigureTile label={t("invoice.k_days")} value={formatNumber(work.worked_days, lang, 1)} sub={t("invoice.k_days_sub", { n: formatNumber(work.elapsed_days, lang, 1) })} />
         <FigureTile label={t(asic ? "invoice.occupancy_asic" : "invoice.occupancy")} value={pct(occupancy)} />
-        <FigureTile label={t("invoice.k_power")} value={bhd(power.cost_bhd)} sub={kwh(power.kwh)} />
+        <FigureTile label={t("invoice.k_power")} value={usdOnly ? money(power.cost_usd) : local(power.cost_local)} sub={kwh(power.kwh)} />
       </section>
       {notes}
 
@@ -174,15 +178,15 @@ function Body({ inv, voided, notes }: { inv: InvoiceData; voided?: boolean; note
         ]}>
           <Facts rows={[
             { label: `${t("invoice.tariff")} · ${sources.length > 1 ? t("pay.pd_src_mixed") : t(`pay.pd_src_${sources[0] ?? "tariff"}`)}`,
-              // The thousandth (fils) beside it, where the install's currency has one.
-              value: tariff ? <>{t("pay.pd_tariff_value", { value: rateText(tariff) })}{hasSubunit() && <> <span className="gp-hint">({t("pay.pd_fils", { value: formatNumber(n(tariff) * 1000, lang, 1) })})</span></>}</> : "—" },
-            { label: t("invoice.effective"), value: power.effective_bhd_per_kwh ? t("pay.pd_tariff_value", { value: rateText(power.effective_bhd_per_kwh) }) : "—" },
-            { label: t("invoice.rate"), value: power.bhd_usd ? t("invoice.rate_v", { v: rateText(power.bhd_usd) }) : "—" },
+              // The sub-unit (fils, halala, cents) beside it, where the install's currency has one.
+              value: tariff ? <>{t("pay.pd_tariff_value", { value: lrate(tariff) })}{hasSubunit() && <> <span className="gp-hint">({t("pay.pd_fils", { value: formatNumber(n(tariff) * (subunitFactor() ?? 1), lang, 1) })})</span></>}</> : "—" },
+            { label: t("invoice.effective"), value: power.effective_local_per_kwh ? t("pay.pd_tariff_value", { value: lrate(power.effective_local_per_kwh) }) : "—" },
+            ...(usdOnly ? [] : [{ label: t("invoice.rate"), value: power.local_usd ? t("invoice.rate_v", { v: rateText(power.local_usd) }) : "—" }]),
             ...(inv.bills ?? []).flatMap((b) => [
               { label: t("invoice.bill_fact", { a: b.from, b: b.to }), value: <span dir="ltr">{money(b.bill_usd)} <span className="gp-hint">({t("invoice.bill_panel", { p: money(b.panel_usd) })})</span></span> },
               { label: t("invoice.bill_share"), value: <span dir="ltr" className={n(b.gap_usd) < 0 ? "inv-good" : undefined}>{minus(b.gap_usd)}</span> },
             ]),
-            { label: t("invoice.cost"), value: bhd(power.cost_bhd), strong: true },
+            { label: t("invoice.cost"), value: usdOnly ? money(power.cost_usd) : local(power.cost_local), strong: true },
           ]} />
         </RingCard>
 
@@ -206,7 +210,7 @@ function Body({ inv, voided, notes }: { inv: InvoiceData; voided?: boolean; note
             <Table verticalSpacing={6} className="gp-compact" aria-label={t("pay.project")}>
               <Table.Thead><Table.Tr>
                 <Table.Th>{t("pay.project")}</Table.Th><Table.Th>{t("pay.share")}</Table.Th>
-                {!asic && <Table.Th>{t("invoice.c_rental")}</Table.Th>}<Table.Th>{t("invoice.c_mining")}</Table.Th>
+                {!asic && <Table.Th>{t("invoice.rental")}</Table.Th>}<Table.Th>{t("invoice.mining")}</Table.Th>
                 <Table.Th>{t("pay.col_kwh")}</Table.Th><Table.Th>{t("pay.col_tariff")}</Table.Th><Table.Th>{t("invoice.c_power")}</Table.Th>
                 <Table.Th>{t("pay.col_days")}</Table.Th><Table.Th>{t("invoice.net")}</Table.Th>
               </Table.Tr></Table.Thead>
@@ -220,8 +224,8 @@ function Body({ inv, voided, notes }: { inv: InvoiceData; voided?: boolean; note
                     <Table.Td className="gp-num" dir="ltr">{p.mining_usd !== undefined ? money(p.mining_usd) : "—"}
                       <small className="inv-sub">{pct(p.mining_pct)}</small></Table.Td>
                     <Table.Td className="gp-num">{formatNumber(p.kwh, lang, 1)}</Table.Td>
-                    <Table.Td className="gp-num">{rateText(p.price.bhd_per_kwh)}</Table.Td>
-                    <Table.Td className="gp-num">{bhd(p.electricity_bhd)}</Table.Td>
+                    <Table.Td className="gp-num">{lrate(p.price.local_per_kwh)}</Table.Td>
+                    <Table.Td className="gp-num">{local(p.electricity_local)}</Table.Td>
                     <Table.Td className="gp-num">{formatNumber(p.worked_days, lang, 1)}</Table.Td>
                     <Table.Td className="gp-num" c={isLoss(p.net) ? "bad" : undefined} dir="ltr">{money(p.net)}</Table.Td>
                   </Table.Tr>
@@ -235,7 +239,7 @@ function Body({ inv, voided, notes }: { inv: InvoiceData; voided?: boolean; note
       {inv.expenses.length > 0 && (
         <section className="inv-expenses" aria-label={t("invoice.expenses_title")}>
           <h3 className="gp-ringcard-title">{t("invoice.expenses_title")}</h3>
-          <Facts rows={inv.expenses.map((x) => ({ label: `${x.day} · ${x.description}`, value: <span dir="ltr">{money(x.amount_usd)}</span> }))} />
+          <Facts rows={inv.expenses.map((x) => ({ label: `${formatDay(x.day, lang)} · ${x.description}`, value: <span dir="ltr">{money(x.amount_usd)}</span> }))} />
           <p className="gp-hint">{t("invoice.expenses_note")}</p>
         </section>
       )}
@@ -343,7 +347,7 @@ export function InvoiceModal({ target, onClose }: { target: InvoiceTarget | null
       {data && !current?.voided_at && (
         <p className="inv-live" data-final={data.final || undefined}>
           {data.final ? <IconCircleCheck size={15} aria-hidden /> : <IconRefresh size={15} aria-hidden />}
-          {t(data.final ? "invoice.final" : "invoice.live", { time: new Date(data.updated_at ?? (shown === "new" ? preview.dataUpdatedAt : saved.dataUpdatedAt)).toLocaleTimeString(lang === "ar" ? "ar-BH" : "en-GB", { hour: "2-digit", minute: "2-digit" }) })}
+          {t(data.final ? "invoice.final" : "invoice.live", { time: new Date(data.updated_at ?? (shown === "new" ? preview.dataUpdatedAt : saved.dataUpdatedAt)).toLocaleTimeString(locale(lang), { hour: "2-digit", minute: "2-digit", timeZone: panelZone() }) })}
         </p>
       )}
       {data && <Body inv={data} voided={!!current?.voided_at}

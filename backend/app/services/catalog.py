@@ -23,14 +23,11 @@ from app.models import (
     ElectricityTariff,
     Expense,
     FxRate,
-    GpuModel,
-    ReferenceHashrate,
 )
 from app.models.common import AssetKind, ExpenseAllocation, ExpenseCategory
 from app.services import audit
 from app.services import settings as cfg_settings
 from app.services.audit import AuditContext
-from app.services.devices import DeviceError, validate_hashrate_unit
 
 
 class CatalogError(ValueError):
@@ -44,61 +41,47 @@ def _positive(name: str, value: Any, allow_zero: bool = False) -> Decimal:
     return v
 
 
-# ---------------------------------------------------------------- GPU models
+# ---------------------------------------------------------------- tariffs & expenses
+
+NO_RATE = "no rate is stored for the local currency, so an amount in it can't be turned into USD"
 
 
-def create_gpu_model(db: Session, ctx: AuditContext, **fields: Any) -> GpuModel:
-    dup = db.scalar(select(func.count()).select_from(GpuModel).where(
-        GpuModel.manufacturer == fields["manufacturer"],
-        GpuModel.model_name == fields["model_name"],
-        GpuModel.vram_gb == fields["vram_gb"]))
-    if dup:
-        raise CatalogError("this model with this VRAM already exists")
-    if fields["vram_gb"] <= 0 or (fields.get("reference_power_w") or 1) <= 0:
-        raise CatalogError("VRAM and power must be positive")
-    model = GpuModel(**fields, is_builtin=False)
-    db.add(model)
-    db.flush()
-    audit.record(db, ctx, "create", "gpu_model", model.id, None, audit.snapshot(model))
-    return model
+def _entered(db: Session, amount: Any, currency: str, legacy_usd: Any, name: str,
+             allow_zero: bool = False) -> tuple[Decimal, str]:
+    """(amount, USD | LOCAL) as entered; an older client sends only the USD figure."""
+    from app.services import local_currency
 
-
-def update_gpu_model(db: Session, ctx: AuditContext, model: GpuModel, **fields: Any) -> GpuModel:
-    before = audit.snapshot(model)
-    for k, v in fields.items():
-        setattr(model, k, v)
-    db.flush()
-    old, new = audit.diff(before, audit.snapshot(model))
-    if new:
-        audit.record(db, ctx, "update", "gpu_model", model.id, old, new)
-    return model
-
-
-def create_reference_hashrate(db: Session, ctx: AuditContext, **fields: Any) -> ReferenceHashrate:
-    if not (fields.get("source") or "").strip():
-        raise CatalogError("a source is required for reference hashrates")
-    _positive("hashrate", fields["hashrate"])
+    if amount is None:
+        if legacy_usd is None:
+            raise CatalogError(f"{name} is required")
+        amount, currency = legacy_usd, "USD"
     try:
-        validate_hashrate_unit(fields["unit"], fields["algorithm"])
-    except DeviceError as exc:
+        code = local_currency.entered(db, currency)
+    except local_currency.CurrencyError as exc:
         raise CatalogError(str(exc)) from exc
-    row = ReferenceHashrate(**fields, created_by=ctx.user_id)
-    db.add(row)
-    db.flush()
-    audit.record(db, ctx, "create", "reference_hashrate", row.id, None, audit.snapshot(row))
-    return row
+    return _positive(name, amount, allow_zero=allow_zero), code
 
 
-# ---------------------------------------------------------------- tariffs
+def _in_usd(db: Session, day: date, amount: Decimal, currency: str) -> Decimal:
+    from app.services import local_currency
+
+    usd = local_currency.amount_in_usd(db, day, amount, currency)
+    if usd is None:
+        raise CatalogError(NO_RATE)
+    return usd
 
 
-def create_tariff(db: Session, ctx: AuditContext, *, effective_from: date, usd_per_kwh: Any,
-                  notes: str | None = None, kind: str = "gpu") -> ElectricityTariff:
+def create_tariff(db: Session, ctx: AuditContext, *, effective_from: date, amount: Any = None,
+                  currency: str = "USD", usd_per_kwh: Any = None, notes: str | None = None,
+                  kind: str = "gpu") -> ElectricityTariff:
+    """A price per kWh from `effective_from`, kept as entered (USD or the local currency); a local
+    one is turned into USD day by day at that day's rate (`settings.tariff_on`)."""
     if db.scalar(select(func.count()).select_from(ElectricityTariff).where(
             ElectricityTariff.effective_from == effective_from, ElectricityTariff.kind == kind)):
         raise CatalogError("a tariff already starts on that date")
-    row = ElectricityTariff(kind=kind, effective_from=effective_from,
-                            usd_per_kwh=_positive("tariff", usd_per_kwh, allow_zero=True),
+    value, code = _entered(db, amount, currency, usd_per_kwh, "tariff", allow_zero=True)
+    row = ElectricityTariff(kind=kind, effective_from=effective_from, amount=value,
+                            currency=code, usd_per_kwh=_in_usd(db, effective_from, value, code),
                             notes=notes, created_by=ctx.user_id)
     db.add(row)
     db.flush()
@@ -106,15 +89,34 @@ def create_tariff(db: Session, ctx: AuditContext, *, effective_from: date, usd_p
     return row
 
 
+def change_tariff(db: Session, ctx: AuditContext, row: ElectricityTariff, *, amount: Any = None,
+                  currency: str | None = None, usd_per_kwh: Any = None,
+                  notes: str | None = None) -> ElectricityTariff:
+    """A price entered wrong, put right where it stands."""
+    before = audit.snapshot(row)
+    value, code = _entered(db, amount, currency or row.currency, usd_per_kwh, "tariff",
+                           allow_zero=True)
+    row.amount, row.currency = value, code
+    row.usd_per_kwh = _in_usd(db, row.effective_from, value, code)
+    if notes is not None:
+        row.notes = notes or None
+    db.flush()
+    audit.record(db, ctx, "update", "electricity_tariff", row.id, before, audit.snapshot(row))
+    return row
+
+
 # ---------------------------------------------------------------- expenses
 
 
 def create_expense(db: Session, ctx: AuditContext, *, incurred_on: date,
-                   category: ExpenseCategory, description: str, amount_usd: Any,
-                   allocation: ExpenseAllocation, device_id: int | None = None,
+                   category: ExpenseCategory, description: str,
+                   allocation: ExpenseAllocation, amount: Any = None, currency: str = "USD",
+                   amount_usd: Any = None, device_id: int | None = None,
                    asset_id: int | None = None, allocation_detail: dict | None = None,
                    reference: str | None = None) -> Expense:
-    amount = _positive("amount", amount_usd)
+    """An expense kept as entered (USD or the local currency) with its USD figure at the rate of
+    its day."""
+    entered, code = _entered(db, amount, currency, amount_usd, "amount")
     if allocation is ExpenseAllocation.DEVICE_ONLY:
         if device_id is None or db.get(Device, device_id) is None:
             raise CatalogError("choose the device this expense belongs to")
@@ -137,8 +139,12 @@ def create_expense(db: Session, ctx: AuditContext, *, incurred_on: date,
         allocation_detail = None
     if not description.strip():
         raise CatalogError("a description is required")
+    usd = _in_usd(db, incurred_on, entered, code)
+    if usd.quantize(Decimal("1e-8")) <= 0:
+        raise CatalogError("amount must be positive")
     row = Expense(incurred_on=incurred_on, category=category, description=description.strip(),
-                  amount_usd=amount, allocation=allocation, device_id=device_id,
+                  amount=entered, currency=code, amount_usd=usd.quantize(Decimal("1e-8")),
+                  allocation=allocation, device_id=device_id,
                   asset_id=asset_id, allocation_detail=allocation_detail, reference=reference,
                   created_by=ctx.user_id)
     db.add(row)
@@ -163,7 +169,9 @@ def void_expense(db: Session, ctx: AuditContext, row: Expense, reason: str) -> E
 
 def create_fx_rate(db: Session, ctx: AuditContext, *, base: str, quote: str, rate: Any,
                    as_of: datetime, source: str = "manual") -> FxRate:
-    base, quote = base.strip().upper(), quote.strip().upper()
+    # "BHD" from an older client is the local currency, stored as LOCAL (round 6).
+    base, quote = (("LOCAL" if c.strip().upper() == "BHD" else c.strip().upper())
+                   for c in (base, quote))
     if base == quote:
         raise CatalogError("base and quote must differ")
     row = FxRate(base=base, quote=quote, rate=_positive("rate", rate), as_of=as_of,
@@ -212,7 +220,8 @@ def _int_choice(*options: int):  # noqa: ANN202
 SETTING_VALIDATORS = {
     "timezone": _tz,
     "accounting_day_start_hour": _int_range(0, 23),
-    "display_currency": _choice("USD", "BHD"),
+    # USD or the local currency ("BHD" from an older client is the local currency).
+    "display_currency": lambda v: _choice("USD", "LOCAL")("LOCAL" if v == "BHD" else v),
     "rounding_policy": _choice(*(p.value for p in RoundingPolicy)),
     "display_decimals": _int_range(0, 8),
     "sync_interval_minutes": _int_range(15, 1440),
@@ -231,11 +240,48 @@ def current_settings(db: Session, at: datetime | None = None) -> dict[str, Any]:
     return {r.key: r.value for (r,) in rows}
 
 
+# The settings that draw the business days' bounds.
+DAY_KEYS = ("timezone", "accounting_day_start_hour")
+FROM_THE_START = "set in Settings from the start"
+
+
+def _days_unset(db: Session) -> bool:
+    """No business day was ever drawn by a chosen timezone or day start: both still have only the
+    install's first value, or nothing is on the books yet."""
+    from app.models import DailyDevicePnl
+
+    versions = db.execute(select(AppSetting.reason).where(AppSetting.key.in_(DAY_KEYS))).all()
+    seed_only = all(r == "initial default" for (r,) in versions)
+    return seed_only or db.scalar(select(func.count()).select_from(DailyDevicePnl)) == 0
+
+
 def set_setting(db: Session, ctx: AuditContext, key: str, value: Any, reason: str | None = None,
                 effective_from: datetime | None = None) -> AppSetting:
+    """A new version of a setting from `effective_from` (now). The timezone or the day start chosen
+    before any business day was drawn with a chosen one (a new install setting itself up) applies
+    from the start of the books instead, so the days before it are not left in the old zone and no
+    hours fall between two zones' days (SIM-03): the caller works every day out again
+    (`row.reason == FROM_THE_START`)."""
     if key not in SETTING_VALIDATORS:
         raise CatalogError(f"unknown or read-only setting {key!r}")
     value = SETTING_VALIDATORS[key](value)
+    if key in DAY_KEYS and effective_from is None and _days_unset(db):
+        first = db.scalars(select(AppSetting).where(AppSetting.key == key)
+                           .order_by(AppSetting.effective_from).limit(1)).first()
+        if first is not None:
+            old = current_settings(db).get(key)
+            if old == value:
+                raise CatalogError("value is unchanged")
+            # Every later version goes too: the chosen value is the install's from the start.
+            for later in db.scalars(select(AppSetting).where(
+                    AppSetting.key == key, AppSetting.id != first.id)):
+                db.delete(later)
+            first.value, first.reason, first.created_by = value, FROM_THE_START, ctx.user_id
+            db.flush()
+            audit.record(db, ctx, "set_setting", "app_setting", key, {"value": old},
+                         {"value": value, "effective_from": first.effective_from,
+                          "from_the_start": True})
+            return first
     when = effective_from or utcnow()
     old = current_settings(db, when).get(key)
     if old == value:

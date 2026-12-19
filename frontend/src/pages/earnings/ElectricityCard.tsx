@@ -8,11 +8,27 @@ import type { EarningsData } from "../../api/earnings";
 import { projectApi } from "../../api/project";
 import { useAuth } from "../../auth/AuthProvider";
 import { Panel } from "../../components/ui/Panel";
+import type { TFunction } from "i18next";
+
 import type { Language } from "../../i18n";
 import { errorMessage, formatMoney, kwhUnit, ltr, trimDecimal } from "../../lib/format";
+import { hasSubunit, localDecimals, localIsUsd, subunitFactor, usdPerLocal } from "../../lib/panel";
 import type { Section } from "../../section";
 import { BillPanel } from "../electricity/BillPanel";
-import { formatNumber } from "./shared";
+import { formatNumber } from "../../lib/figures";
+
+/** The tariff in the unit the owner typed it in Settings (the local currency's sub-unit per kWh, or
+ *  the currency itself), the dollar figure in brackets; dollars alone when no rate is known. */
+export function tariffText(t: TFunction, usdPerKwh: string, lang: Language): string {
+  const usd = ltr(`$${trimDecimal(usdPerKwh)}`);
+  const peg = localIsUsd() ? null : usdPerLocal();
+  if (!peg) return t("earningsPage.elec.tariff", { price: usd, unit: kwhUnit(lang) });
+  const sub = hasSubunit();
+  const local = trimDecimal((Number(usdPerKwh) * (subunitFactor() ?? 1) / peg).toFixed(sub ? 3 : Math.max(6, localDecimals() + 3)));
+  return t("earningsPage.elec.tariff_local", {
+    price: ltr(local), unit: t(sub ? "settings.quick.unit_sub" : "settings.quick.unit_lc"), usd,
+  });
+}
 
 /** «الكهرباء هذا الشهر»: the month's kWh and cost (of the page's machines) and what is still due on
  *  the bill, in one slim strip; the bill is the whole side's, and says so while some machines are
@@ -31,10 +47,8 @@ export function ElectricityCard({ data, section, filtered = false }: {
 
   return (
     <Panel eyebrow={t("earningsPage.elec.eyebrow")} title={t("earningsPage.elec.title")} className="earn-elec"
-      hint={data && (data.tariff_usd_per_kwh
-        ? t("earningsPage.elec.tariff", { price: ltr(`$${trimDecimal(data.tariff_usd_per_kwh)}`), unit: kwhUnit(lang) })
-        : t("earningsPage.elec.no_tariff"))}
-      actions={manage && <Button size="xs" variant="default" onClick={() => setOpen(true)}>{t("earningsPage.elec.enter")}</Button>}>
+      hint={data && (data.tariff_usd_per_kwh ? tariffText(t, data.tariff_usd_per_kwh, lang) : t("earningsPage.elec.no_tariff"))}
+      actions={manage && <Button size="sm" variant="default" onClick={() => setOpen(true)}>{t("earningsPage.elec.enter")}</Button>}>
       {!data ? <Skeleton height={44} radius="md" /> : (
         <dl className="earn-elec-facts">
           <div><dt>{t("earningsPage.elec.kwh")}</dt><dd>{ltr(`${formatNumber(data.month_kwh, lang, 1)} ${kwhUnit(lang)}`)}</dd></div>

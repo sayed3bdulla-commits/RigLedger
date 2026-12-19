@@ -1,9 +1,11 @@
+import { n } from "../../lib/figures";
 import type { Section } from "../../section";
 
-/** Every block of the page is read again each minute, like the old dashboard. */
-export const REFRESH_MS = 60_000;
+/** Every block of the page is read again each minute, like the old dashboard (one constant for the panel). */
+export { REFRESH_MS } from "../../lib/figures";
 
-export const n = (v: string | number | null | undefined) => Number(v ?? 0);
+/** The number in a decimal string (display only), shared with the rest of the panel. */
+export { n };
 
 /** A share as people say it: "40%", "33.3%". */
 export const percentText = (v: number | string) => {

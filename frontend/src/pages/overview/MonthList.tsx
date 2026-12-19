@@ -102,7 +102,7 @@ export function MonthList({ opened, section, manage, partnerId, onClose, onShowA
       <Modal opened={opened} onClose={onClose} closeOnEscape={!covered} title={title} size={980} centered closeButtonProps={{ "aria-label": t("common.close") }}>
         <div className="ov-dues">
           <div className="ov-dues-top">
-            <SegmentedControl size="xs" value={filter} onChange={(v) => setFilter(v as Filter)}
+            <SegmentedControl size="sm" value={filter} onChange={(v) => setFilter(v as Filter)}
               data={[{ value: "open", label: t("duesPage.filter_open") }, { value: "all", label: t("duesPage.filter_all") }]}
               aria-label={t("duesPage.filter")} />
             {data && (
@@ -170,7 +170,7 @@ export function MonthList({ opened, section, manage, partnerId, onClose, onShowA
                             onDone: () => setInvoice({ partnerId: p.id, name: p.name, month: m.month, justPaid: true }),
                           }))}>{t(m.running ? "duesPage.pay_early_button" : "duesPage.pay_due")}</Button>
                         )}
-                        <Button size="compact-xs" variant="subtle" leftSection={<IconFileInvoice size={14} />}
+                        <Button size="compact-sm" variant="subtle" leftSection={<IconFileInvoice size={14} />}
                           aria-label={t("invoice.button_of", { name: p.name, month: monthName(m.month, lang) })}
                           onClick={() => setInvoice({ partnerId: p.id, name: p.name, month: m.month })}>{t("invoice.button")}</Button>
                       </span>

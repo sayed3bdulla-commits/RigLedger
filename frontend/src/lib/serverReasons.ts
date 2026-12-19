@@ -1,4 +1,4 @@
-import { currencyWords, localCurrency } from "./panel";
+import { currencyCode, currencyWords, localCurrency } from "./panel";
 
 // The server explains a refusal in English. These are the ones a form on this panel can run into.
 const REASONS: Record<string, string> = {
@@ -28,10 +28,14 @@ const REASONS: Record<string, string> = {
   "a ticked partner has no part in this project": "أحد الشركاء المحددين لا حصة له في هذا المشروع.",
   "this project has no partners yet": "لا شركاء في هذا المشروع بعد.",
   "another bill of this project covers part of that period": "توجد فاتورة أخرى لهذا المشروع تغطي جزءًا من هذه الفترة.",
-  // The server names the local currency by its stored code, BHD, whatever the install's currency is.
-  "no BHD rate is stored, so a BHD bill can't be turned into USD": "لا يوجد سعر صرف مخزَّن لل{{lc_word_ar}}، فلا يمكن تحويل الفاتورة إلى دولار.",
-  "no BHD rate is stored, so a BHD price can't be turned into USD": "لا يوجد سعر صرف مخزَّن لل{{lc_word_ar}}، فلا يمكن تحويل السعر إلى دولار.",
-  "the currency is USD or BHD": "العملة دولار أو {{lc_word_ar}}.",
+  // The server says "the local currency" whatever the install's currency is; the Arabic names it.
+  "no rate is stored for the local currency, so a bill in it can't be turned into USD": "لا يوجد سعر صرف مخزَّن لل{{lc_word_ar}}، فلا يمكن تحويل الفاتورة إلى دولار.",
+  "no rate is stored for the local currency, so a price in it can't be turned into USD": "لا يوجد سعر صرف مخزَّن لل{{lc_word_ar}}، فلا يمكن تحويل السعر إلى دولار.",
+  "the currency is USD or the local currency": "العملة دولار أو {{lc_word_ar}}.",
+  "no rate is stored for the local currency, so an amount in it can't be turned into USD": "لا يوجد سعر صرف مخزَّن لل{{lc_word_ar}}، فلا يمكن تحويل المبلغ إلى دولار.",
+  "a rate already starts on that day": "يوجد سعر صرف يبدأ في هذا اليوم.",
+  "the rate can't apply from a future day": "لا يسري سعر الصرف من يوم لم يأتِ بعد.",
+  "a stored amount was turned into USD with it": "حُوِّل بهذا السعر مبلغ مخزَّن، فلا يُحذف.",
   "already voided": "أُلغيت هذه العملية من قبل.",
   "amount must be positive (negative only for adjustments)": "يجب أن يكون المبلغ أكبر من صفر.",
   "amount must not be zero": "يجب ألا يكون المبلغ صفرًا.",
@@ -82,15 +86,22 @@ export function arabicReason(reason: string): string {
   const byHand = /^(.+) has a split set by hand on the partners page$/.exec(reason);
   if (byHand) return `${byHand[1]} له نسب مضبوطة يدويًا في صفحة الشركاء.`;
   const noPrice = /^no (?:price|exchange rate) for (\S+)/.exec(reason);
-  if (noPrice) return `لا يوجد سعر مسجّل لعملة ${noPrice[1]}.`;
+  if (noPrice) return `لا يوجد سعر مسجّل لعملة ${currencyCode(noPrice[1])}.`;
   const owed = /^this project still has money owed: partners (-?[\d.]+), electricity (-?[\d.]+)$/.exec(reason);
   if (owed) {
     const parts = [Number(owed[1]) !== 0 && `أرصدة الشركاء فيه $${owed[1]}`, Number(owed[2]) !== 0 && `الكهرباء $${owed[2]}`].filter(Boolean);
     return `لا يُؤرشف المشروع قبل تسوية حساباته. ما زال غير مسوّى: ${parts.join("، و")}.`;
   }
-  const known = REASONS[reason];
-  if (!known) return reason;
   // The local currency's name, as the strings files take it.
   const words = currencyWords(localCurrency());
+  const places = /^the local currency has (\d+) decimal places$/.exec(reason);
+  if (places) {
+    const n = Number(places[1]);
+    const most = n === 0 ? "دون خانات عشرية" : n === 1 ? "بخانة عشرية واحدة على الأكثر"
+      : n === 2 ? "بخانتين عشريتين على الأكثر" : `بـ${n} خانات عشرية على الأكثر`;
+    return `ال${words.lc_word_ar} يُكتب ${most}.`;
+  }
+  const known = REASONS[reason];
+  if (!known) return reason;
   return known.replace(/\{\{(\w+)\}\}/g, (all, key: string) => words[key] ?? all);
 }

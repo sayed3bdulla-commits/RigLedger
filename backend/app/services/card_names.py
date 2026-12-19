@@ -8,21 +8,22 @@ after a card all carry that name, so no page shows one card under two names. Two
 with the same name are told apart by " #2". A machine's own asset from before its cards were
 tracked is linked to the card it was (`Asset.card_id`), so that card is one row and one name.
 
-`apply` brings every stored name in line; it is idempotent and runs with each sync and after an
-edit. Partner money is never touched: only names and the link change.
+A machine the owner named when adding it (the add-machine dialog) keeps that name; only a machine
+added without one goes by its card. `apply` brings every stored name in line; it is idempotent and
+runs with each sync and after an edit. Partner money is never touched: only names and the link
+change.
 """
 
 from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable
 from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Asset, Device, DeviceGpu, GpuModel, Project
+from app.models import Asset, AuditLog, Device, DeviceGpu, GpuModel, Project
 from app.models.common import AssetKind, DeviceType
 from app.services import audit
 from app.services.audit import AuditContext
@@ -92,6 +93,7 @@ class Namer:
             self.rows_of[self.ident[c.id]].append(c)
         self._names: dict[str, str] | None = None
         self._machine_models: dict[int, str | None] = {}
+        self.owner_named = owner_named(db)
 
     # ------------------------------------------------------------ one physical card
     def facts(self, card: DeviceGpu) -> tuple[str | None, str | None, str | None]:
@@ -150,9 +152,6 @@ class Namer:
     def card_name(self, card: DeviceGpu) -> str:
         return self._bases()[self.ident[card.id]]
 
-    def needs_edition(self, card: DeviceGpu) -> bool:
-        return self.facts(card)[2] is None
-
     # ------------------------------------------------------------ machines
     def machine_model(self, device: Device) -> str | None:
         """The card model of a graphics machine with no card rows: its `model`, else the model its
@@ -179,7 +178,7 @@ class Namer:
         return [c for c in rows if c.removed_on == last]
 
     def machine_name(self, device: Device) -> str:
-        if device.device_type is not DeviceType.GPU_RIG:
+        if device.device_type is not DeviceType.GPU_RIG or device.id in self.owner_named:
             return device.name
         cards = self.machine_cards(device)
         if not cards:
@@ -242,8 +241,13 @@ class Namer:
         return out
 
 
-def legacy_cards(db: Session) -> dict[int, DeviceGpu]:
-    return Namer(db).legacy()
+def owner_named(db: Session) -> set[int]:
+    """The machines the owner gave a name when adding them: their enrolment record says the name
+    was not to come from the host (services/enrolment.new_machine)."""
+    ids = db.scalars(select(AuditLog.entity_id).where(
+        AuditLog.entity_type == "device_enrolment", AuditLog.action == "create",
+        AuditLog.new_values["name_from_host"].as_boolean().is_(False)))
+    return {int(i) for i in ids if i and i.isdigit()}
 
 
 def _link(db: Session, ctx: AuditContext, namer: Namer) -> int:
@@ -352,35 +356,3 @@ def apply(db: Session, ctx: AuditContext) -> dict[str, int]:
     return dict(changed) | ({"linked": linked} if linked else {})
 
 
-def _clean(value: str | None) -> str | None:
-    return (" ".join(value.split())[:48] or None) if value else None
-
-
-def set_edition(db: Session, ctx: AuditContext, *, card: DeviceGpu | None = None,
-                device: Device | None = None, brand: str | None, edition: str | None) -> str:
-    """The owner's maker and edition for a card (every row of that physical card) or a card-less
-    machine; every name follows at once. Returns the card's new name."""
-    brand, edition = _clean(brand), _clean(edition)
-    namer = Namer(db)
-    if card is not None:
-        rows: Iterable[DeviceGpu] = namer.rows_of[namer.ident[card.id]]
-        for row in rows:
-            before = {"brand": row.brand, "edition": row.edition}
-            row.brand = brand[:32] if brand else None
-            row.edition = edition
-            audit.record(db, ctx, "update", "device_gpu", row.id, before,
-                         {"brand": row.brand, "edition": row.edition})
-    elif device is not None:
-        before = {"manufacturer": device.manufacturer, "edition": device.edition,
-                  "model": device.model}
-        device.manufacturer = brand
-        device.edition = edition
-        device.model = device.model or namer.machine_model(device)
-        audit.record(db, ctx, "update", "device", device.id, before,
-                     {"manufacturer": brand, "edition": edition, "model": device.model})
-    db.flush()
-    apply(db, ctx)
-    namer = Namer(db)
-    if card is not None:
-        return namer.card_name(db.get(DeviceGpu, card.id))
-    return namer.machine_name(db.get(Device, device.id)) if device is not None else ""

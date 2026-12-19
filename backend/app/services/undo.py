@@ -44,7 +44,8 @@ from app.models import (
 from app.services import audit, catalog, distribution, electricity_bill, invoice, wallet_sales
 from app.services.audit import AuditContext
 
-REASON = "تراجع عن آخر عملية"
+# The void reason of an undone record: a code, translated where it is shown.
+REASON = "undone"
 MARK = ("undo", "audit_request")
 # Not changes to undo: signing in and out, a password, a recompute that only rewrites figures.
 # A note or picture on an invoice ("annotate") is no money change: undo passes over it.

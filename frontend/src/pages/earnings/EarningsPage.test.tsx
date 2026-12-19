@@ -9,6 +9,9 @@ import { cellDate, cellOf } from "./Consistency";
 import { normalizePick, parsePick } from "./MachinePicker";
 import { sortMachines } from "./MachinesPanel";
 import { chartRows, COMBINED, visibleTotal } from "./PerformanceChart";
+import i18n from "../../i18n";
+import { applyPanelSettings, localCurrency } from "../../lib/panel";
+import { tariffText } from "./ElectricityCard";
 import { exportHref } from "./shared";
 import { deviceNow, earningsBody, GPU_MACHINES, machine } from "./testData";
 
@@ -25,9 +28,13 @@ function routes(role: Parameters<typeof makeMe>[0] = "viewer", extra: Record<str
     "GET /api/alerts": ok([]),
     "GET /api/alert-rules": ok([]),
     "GET /api/earnings?kind=gpu&range=30": ok(earningsBody()),
+    "GET /api/dashboard/home?kind=gpu&days=30": ok(HOME_VIEW),
+    "GET /api/dashboard/home?kind=asic&days=30": ok(HOME_VIEW),
     ...extra,
   };
 }
+/** The home view the machine window reads its day rate and modes from. */
+const HOME_VIEW = { machine_per_day: {}, machine_modes: {} };
 
 const total = () => screen.getByRole("group", { name: "الإجمالي الظاهر" });
 const chart = () => screen.getByRole("region", { name: "أداء الأجهزة" });
@@ -82,7 +89,7 @@ describe("earnings page", () => {
     expect(card("24 ساعة")).toContain("$7.50");
     expect(card("7 أيام")).toContain("$45.00");
     expect(card("7 أيام")).toContain("$6.43 في اليوم");
-    expect(card("30 يوم")).toContain("$180.00");
+    expect(card("30 يومًا")).toContain("$180.00");
     expect(card("منذ البداية")).toContain("$1,250.50");
     expect(card("متوسط الصافي / يوم")).toContain("$4.10");
     expect(card("متوسط الصافي / يوم")).toContain("بعد الكهرباء، منذ البداية");
@@ -108,9 +115,9 @@ describe("earnings page", () => {
     await renderApp("/earnings");
     await loaded();
     const range = within(chart()).getByRole("radiogroup", { name: "الفترة" });
-    expect(within(range).getAllByRole("radio").map((r) => r.textContent)).toEqual(["7 أيام", "30 يوم", "90 يوم", "سنة", "الكل"]);
-    expect(within(range).getByRole("radio", { name: "30 يوم" })).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(within(range).getByRole("radio", { name: "90 يوم" }));
+    expect(within(range).getAllByRole("radio").map((r) => r.textContent)).toEqual(["7 أيام", "30 يومًا", "90 يومًا", "سنة", "الكل"]);
+    expect(within(range).getByRole("radio", { name: "30 يومًا" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(within(range).getByRole("radio", { name: "90 يومًا" }));
     await waitFor(() => expect(plain(total().textContent)).toContain("$90.00"));
     expect(calls.some((c) => c.url === "/api/earnings?kind=gpu&range=90")).toBe(true);
     expect((await files())[0][1]).toContain("from=2026-09-19&to=2026-12-17&kind=gpu");
@@ -128,18 +135,18 @@ describe("earnings page", () => {
     expect(screen.getByRole("button", { name: "الأجهزة: كل الأجهزة (3)" })).toBeInTheDocument();
     await pickMachine("RTX 3080 · Rig-B");
     expect(await screen.findByRole("button", { name: "الأجهزة: RTX 3080 · Rig-B" })).toBeInTheDocument();
-    await waitFor(() => expect(kpi("30 يوم")).toContain("$40.00"));
+    await waitFor(() => expect(kpi("30 يومًا")).toContain("$40.00"));
     expect(calls.some((c) => c.url === "/api/earnings?kind=gpu&range=30&devices=card:B")).toBe(true);
     expect(kpi("منذ البداية")).toContain("$300.00");
     expect(legend()).toEqual(["RTX 3080 · Rig-B"]);
     expect(plain(total().textContent)).toContain("$5.00");
     const proj = screen.getByRole("region", { name: "توقعات الصافي" });
-    expect(plain(within(proj).getByRole("group", { name: "30 يوم" }).textContent)).toContain("$50.00");
-    expect(plain(screen.getByRole("region", { name: "انتظام الأرباح · 30 يوم" }).textContent)).toContain("أفضل يوم$1.20");
+    expect(plain(within(proj).getByRole("group", { name: "30 يومًا" }).textContent)).toContain("$50.00");
+    expect(plain(screen.getByRole("region", { name: "انتظام الأرباح · 30 يومًا" }).textContent)).toContain("أفضل يوم$1.20");
     // The table lists the picked machine only: no machine of the others, not even one with no figures.
     const table = screen.getByRole("table", { name: "أجهزتك" });
     expect(within(table).getAllByRole("row").slice(1).map((r) => within(r).getByRole("button").textContent)).toEqual(["RTX 3080 · Rig-B"]);
-    const elec = plain(screen.getByRole("region", { name: "الكهرباء هذا الشهر" }).textContent);
+    const elec = plain(screen.getByRole("region", { name: "الكهرباء منذ أول الشهر" }).textContent);
     expect(elec).toContain("150.0 KWH");
     expect(elec).toContain("باقي الفاتورة (القسم كله)$12.40");
     // Nothing on the page says «for all machines» any more: the choice above says it once.
@@ -150,7 +157,7 @@ describe("earnings page", () => {
     expect(within(chips).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["RTX 3080 · Rig-B"]);
     await userEvent.click(within(chips).getByRole("button", { name: "إزالة RTX 3080 · Rig-B" }));
     expect(await screen.findByRole("button", { name: "الأجهزة: كل الأجهزة (3)" })).toBeInTheDocument();
-    await waitFor(() => expect(kpi("30 يوم")).toContain("$180.00"));
+    await waitFor(() => expect(kpi("30 يومًا")).toContain("$180.00"));
     expect(screen.queryByRole("list", { name: "الأجهزة المختارة" })).not.toBeInTheDocument();
   });
 
@@ -161,14 +168,14 @@ describe("earnings page", () => {
     await renderApp("/earnings");
     await loaded();
     await pickMachine("RTX 3080 · Rig-B");
-    await waitFor(() => expect(kpi("30 يوم")).toContain("$40.00"));
+    await waitFor(() => expect(kpi("30 يومًا")).toContain("$40.00"));
     await pickMachine("RTX 3090 · Rig-A"); // in the side's order, whatever order they were picked in
     expect(await screen.findByRole("button", { name: "الأجهزة: 2 من 3 أجهزة" })).toBeInTheDocument();
-    await waitFor(() => expect(kpi("30 يوم")).toContain("$160.00"));
+    await waitFor(() => expect(kpi("30 يومًا")).toContain("$160.00"));
     expect(calls.some((c) => c.url === "/api/earnings?kind=gpu&range=30&devices=card:A,card:B")).toBe(true);
     await pickMachine("Rig 3060"); // all three: the same as all
     expect(await screen.findByRole("button", { name: "الأجهزة: كل الأجهزة (3)" })).toBeInTheDocument();
-    await waitFor(() => expect(kpi("30 يوم")).toContain("$180.00"));
+    await waitFor(() => expect(kpi("30 يومًا")).toContain("$180.00"));
     expect(calls.some((c) => c.url.includes("devices=card:A,card:B,device:7"))).toBe(false);
     await pickMachine("RTX 3080 · Rig-B");
     await screen.findByRole("button", { name: "الأجهزة: RTX 3080 · Rig-B" });
@@ -192,7 +199,7 @@ describe("earnings page", () => {
     const calls = mockApi(routes("viewer", { "GET /api/earnings?kind=gpu&range=30&devices=card:B": ok(onlyB()) }));
     const view = await renderApp("/earnings?devices=card:B,card:Z");
     expect(await screen.findByRole("button", { name: "الأجهزة: RTX 3080 · Rig-B" })).toBeInTheDocument();
-    await waitFor(() => expect(kpi("30 يوم")).toContain("$40.00"));
+    await waitFor(() => expect(kpi("30 يومًا")).toContain("$40.00"));
     expect(calls.some((c) => c.url.includes("card:Z"))).toBe(false);
     view.unmount();
 
@@ -240,7 +247,7 @@ describe("earnings page", () => {
     await renderApp("/earnings");
     await loaded();
     await userEvent.click(screen.getByRole("radio", { name: "مجمّع" }));
-    expect(legend()).toEqual(["مجموع 3 جهاز"]);
+    expect(legend()).toEqual(["مجموع 3 أجهزة"]);
     expect(plain(total().textContent)).toContain("$23.00");
 
     const daily = earningsBody().daily;
@@ -266,7 +273,7 @@ describe("earnings page", () => {
     expect(legend()).toEqual(["RTX 3090 · Rig-A", "RTX 3080 · Rig-B", "Rig 3060", "مصاريف مشتركة"]);
     expect(plain(total().textContent)).toContain("$14.90"); // 16.40 less 1.50
     await userEvent.click(screen.getByRole("radio", { name: "مجمّع" }));
-    expect(legend()).toEqual(["مجموع 3 جهاز"]); // they are no machine
+    expect(legend()).toEqual(["مجموع 3 أجهزة"]); // they are no machine
     // Nor something to pick at the top.
     await userEvent.click(screen.getByRole("button", { name: /^الأجهزة: / }));
     const list = await screen.findByRole("list", { name: "الأجهزة", hidden: true });
@@ -298,8 +305,8 @@ describe("earnings page", () => {
   it("draws the last 30 days as wide cells: the date on top, the net under it, today outlined", async () => {
     mockApi(routes());
     await renderApp("/earnings");
-    const panel = await screen.findByRole("region", { name: "انتظام الأرباح · 30 يوم" });
-    const grid = await within(panel).findByRole("group", { name: "صافي كل يوم من آخر 30 يوم" });
+    const panel = await screen.findByRole("region", { name: "انتظام الأرباح · 30 يومًا" });
+    const grid = await within(panel).findByRole("group", { name: "صافي كل يوم من آخر 30 يومًا" });
     const cells = within(grid).getAllByRole("button");
     expect(cells).toHaveLength(30);
     const cell = (day: string) => cells.find((c) => c.getAttribute("aria-label")?.startsWith(formatDay(day, "ar")))!;
@@ -344,15 +351,18 @@ describe("earnings page", () => {
     await renderApp("/earnings", "en");
     const grid = await screen.findByRole("group", { name: "Net of each of the last 30 days" });
     const cells = within(grid).getAllByRole("button");
-    expect(plain(cells[0].textContent)).toBe("Nov 18—");
-    expect(plain(cells[13].textContent)).toBe("Dec 1-$0.75");
-    expect(plain(cells[28].textContent)).toBe("Dec 16$6.20");
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    // In the order of the panel's English locale (day first in en-GB), like every other date it shows.
+    const date = (day: string) => cellDate(day, months, "en");
+    expect(plain(cells[0].textContent)).toBe(`${date("2026-11-18")}—`);
+    expect(plain(cells[13].textContent)).toBe(`${date("2026-12-01")}-$0.75`);
+    expect(plain(cells[28].textContent)).toBe(`${date("2026-12-16")}$6.20`);
     expect(cells[29]).toHaveAccessibleName(/· Today$/);
     // The server's «empty» wins over any figure it still sends.
     expect(cells[22]).toHaveAttribute("data-kind", "none");
-    expect(plain(cells[22].textContent)).toBe("Dec 10—");
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    expect(cellDate("2027-01-05", months, "en")).toBe("Jan 5");
+    expect(plain(cells[22].textContent)).toBe(`${date("2026-12-10")}—`);
+    expect(cellDate("2027-01-05", months, "en", "en-GB")).toBe("5 Jan");
+    expect(cellDate("2027-01-05", months, "en", "en-US")).toBe("Jan 5");
     expect(cellDate("2027-01-05", ["ينا"], "ar")).toBe("5 ينا");
   });
   it("opens a day's detail from its cell", async () => {
@@ -363,7 +373,7 @@ describe("earnings page", () => {
     mockApi(routes("viewer", { "GET /api/reports/day/2026-12-16?kind=gpu": ok(detail),
       "GET /api/partners": ok([{ id: 1, code: "P1", name: "أحمد", notes: null, is_active: true }]) }));
     await renderApp("/earnings");
-    const grid = await screen.findByRole("group", { name: "صافي كل يوم من آخر 30 يوم" });
+    const grid = await screen.findByRole("group", { name: "صافي كل يوم من آخر 30 يومًا" });
     await userEvent.click(within(grid).getAllByRole("button")[4]); // no row that day: nothing opens
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(within(grid).getAllByRole("button")[28]);
@@ -372,19 +382,43 @@ describe("earnings page", () => {
     expect(await within(dialog).findByText("أحمد")).toBeInTheDocument();
   });
 
+  it("opens any day of the chart's period from the keyboard too", async () => {
+    mockApi(routes("viewer", { "GET /api/reports/day/2026-12-16?kind=gpu": ok({ day: "2026-12-16", expenses: [], allocations: [], devices: [], by_project: [] }),
+      "GET /api/partners": ok([]) }));
+    await renderApp("/earnings");
+    const picker = await screen.findByRole("form", { name: "افتح اليوم" });
+    const open = within(picker).getByRole("button", { name: "افتح اليوم" });
+    expect(open).toBeDisabled();
+    await userEvent.type(within(picker).getByLabelText("اليوم"), "2026-12-16");
+    await userEvent.click(open);
+    expect(await screen.findByRole("dialog", { name: /2026-12-16/ })).toBeInTheDocument();
+  });
+
+  it("shows the tariff in the unit typed in Settings, with the dollars beside it", () => {
+    const before = localCurrency();
+    try {
+      applyPanelSettings({ local_currency: { code: "BHD", name_en: "Bahraini dinars", name_ar: "الدينار البحريني", decimals: 3,
+        subunit_en: "fils", subunit_ar: "فلس", subunit_factor: 1000, is_usd: false, rate: { usd_per_unit: "2.65957" } } });
+      expect(plain(tariffText(i18n.t.bind(i18n), "0.04255312", "ar"))).toBe("التعرفة 16 فلس / KWH ($0.04255312)");
+    } finally {
+      applyPanelSettings({ local_currency: { ...before, rate: before.rate } });
+    }
+    expect(plain(tariffText(i18n.t.bind(i18n), "0.1", "ar"))).toBe("التعرفة $0.1 لكل KWH");
+  });
+
   it("projects the net at the current pace, or at the recent days' average", async () => {
     mockApi(routes());
     await renderApp("/earnings");
     const panel = await screen.findByRole("region", { name: "توقعات الصافي" });
     const cell = (name: string) => plain(within(panel).getByRole("group", { name }).textContent);
-    await waitFor(() => expect(cell("30 يوم")).toContain("$192.00"));
-    expect(cell("30 يوم")).toContain("قبل الكهرباء $273.60");
+    await waitFor(() => expect(cell("30 يومًا")).toContain("$192.00"));
+    expect(cell("30 يومًا")).toContain("قبل الكهرباء $273.60");
     expect(cell("سنة")).toContain("$2,336.00");
-    expect(within(panel).getAllByRole("group").map((g) => g.firstChild?.textContent)).toEqual(["24 ساعة", "7 أيام", "30 يوم", "سنة"]);
+    expect(within(panel).getAllByRole("group").map((g) => g.firstChild?.textContent)).toEqual(["24 ساعة", "7 أيام", "30 يومًا", "سنة"]);
     await userEvent.click(within(panel).getByRole("radio", { name: "متوسط آخر الأيام" }));
-    expect(cell("30 يوم")).toContain("$165.00");
+    expect(cell("30 يومًا")).toContain("$165.00");
     expect(cell("24 ساعة")).toContain("قبل الكهرباء $7.60");
-    expect(within(panel).getByText("متوسط آخر 5 يوم مكتمل.")).toBeInTheDocument();
+    expect(within(panel).getByText("متوسط آخر 5 أيام مكتملة.")).toBeInTheDocument();
   });
 
   it("lists every machine with its source, state and figures, sorts by net or name, and opens its window", async () => {
@@ -403,7 +437,7 @@ describe("earnings page", () => {
     expect(plain(row("Rig 3060").textContent)).toContain("-$6.00");
     expect(row("Rig 3060").querySelector(".earn-net")).toHaveAttribute("data-negative");
 
-    const net = within(table).getByRole("button", { name: "الصافي" });
+    const net = within(table).getByRole("button", { name: "الصافي، 30 يومًا" });
     await userEvent.click(net);
     expect(net.closest("th")).toHaveAttribute("aria-sort", "descending");
     expect(names()).toEqual(["RTX 3080 · Rig-B", "RTX 3090 · Rig-A", "Rig 3060"]);
@@ -437,7 +471,17 @@ describe("earnings page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("500");
     const table = await screen.findByRole("table", { name: "أجهزتك" });
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(4));
-    expect(plain(within(screen.getByRole("region", { name: "أرقام الأرباح" })).getByRole("group", { name: "30 يوم" }).textContent)).toContain("—");
+    expect(plain(within(screen.getByRole("region", { name: "أرقام الأرباح" })).getByRole("group", { name: "30 يومًا" }).textContent)).toContain("—");
+  });
+
+  it("says so when the readings or the day rates can't be loaded, instead of dropping them silently", async () => {
+    mockApi(routes("viewer", {
+      "GET /api/monitoring": () => ({ status: 500, body: { detail: "boom" } }),
+      "GET /api/dashboard/home?kind=gpu&days=30": () => ({ status: 500, body: { detail: "boom" } }),
+    }));
+    await renderApp("/earnings");
+    expect(await screen.findByText(/تعذّر تحميل قراءات الأجهزة والتنبيهات/)).toBeInTheDocument();
+    expect(await screen.findByText("تعذّر تحميل المعدل اليومي للأجهزة.")).toBeInTheDocument();
   });
 
   it("says when there is no machine at all", async () => {
@@ -446,13 +490,13 @@ describe("earnings page", () => {
     await renderApp("/earnings");
     expect(await screen.findByText("لا أجهزة بعد.")).toBeInTheDocument();
     expect(within(chart()).getByText("لا أرباح مسجلة في هذه الفترة.")).toBeInTheDocument();
-    expect(plain(screen.getByRole("region", { name: "انتظام الأرباح · 30 يوم" }).textContent)).toContain("أفضل يوم—");
+    expect(plain(screen.getByRole("region", { name: "انتظام الأرباح · 30 يومًا" }).textContent)).toContain("أفضل يوم—");
   });
 
   it("sums up this month's electricity, and offers the bill only to who may enter one", async () => {
     mockApi(routes());
     const view = await renderApp("/earnings");
-    const card = await screen.findByRole("region", { name: "الكهرباء هذا الشهر" });
+    const card = await screen.findByRole("region", { name: "الكهرباء منذ أول الشهر" });
     await waitFor(() => expect(plain(card.textContent)).toContain("412.5 KWH"));
     expect(plain(card.textContent)).toContain("$41.25");
     expect(plain(card.textContent)).toContain("باقي الفاتورة$12.40");
@@ -528,13 +572,13 @@ describe("earnings page", () => {
     const calls = mockApi(routes("viewer", { "GET /api/earnings?kind=asic&range=30": ok(asic),
       "GET /api/earnings?kind=gpu&range=30&devices=card:B": ok(onlyB()) }));
     await renderApp("/earnings?devices=card:B");
-    await waitFor(() => expect(kpi("30 يوم")).toContain("$40.00"));
-    await userEvent.click(screen.getByRole("tab", { name: "أجهزة ASIC" }));
+    await waitFor(() => expect(kpi("30 يومًا")).toContain("$40.00"));
+    await userEvent.click(screen.getByRole("radio", { name: "أجهزة ASIC" }));
     const strip = screen.getByRole("region", { name: "أرقام الأرباح" });
-    await waitFor(() => expect(plain(within(strip).getByRole("group", { name: "30 يوم" }).textContent)).toContain("$84.00"));
+    await waitFor(() => expect(plain(within(strip).getByRole("group", { name: "30 يومًا" }).textContent)).toContain("$84.00"));
     // The other side's machines are no choice here: the whole side, asked without them.
     expect(calls.some((c) => c.url.startsWith("/api/earnings?kind=asic") && c.url.includes("devices="))).toBe(false);
-    await userEvent.click(screen.getByRole("tab", { name: "كروت الشاشة" }));
-    await waitFor(() => expect(plain(within(strip).getByRole("group", { name: "30 يوم" }).textContent)).toContain("$40.00"));
+    await userEvent.click(screen.getByRole("radio", { name: "كروت الشاشة" }));
+    await waitFor(() => expect(plain(within(strip).getByRole("group", { name: "30 يومًا" }).textContent)).toContain("$40.00"));
   });
 });

@@ -40,7 +40,7 @@ from typing import Any
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.core.money import ZERO, allocate, to_decimal
+from app.core.money import ZERO, allocate, cents, to_decimal
 from app.core.timeutil import accounting_day_bounds, accounting_day_of
 from app.models import Asset, DailyDevicePnl, Device, DeviceGpu, Project, TelemetryReading
 from app.services import card_names, distribution, reports
@@ -135,6 +135,12 @@ def cards_on(cards: list[DeviceGpu], day: date, legacy: DeviceGpu | None = None
     on = [c for c in cards if _installed(c, day)]
     if on or not cards:
         return on
+    # A row that never covered a day (a card split off into its own machine from the day it was
+    # first seen: services/card_machines.py) was never in this machine: it takes none of its days.
+    cards = [c for c in cards if c.installed_on is None or c.removed_on is None
+             or c.removed_on > c.installed_on]
+    if not cards:
+        return []
     later = [c for c in cards if c.installed_on is not None and c.installed_on > day]
     if legacy is not None and len(later) == len(cards):
         # Before any card was tracked the machine was the card its asset is linked to (a 3090
@@ -627,14 +633,12 @@ def _view(db: Session, kind: str, days: int, now: datetime, *, detail: bool = Fa
         # machines draw now for 24 hours, at today's price per kWh (else the tariff).
         **_expected_net(db, kind, today, _expected_day(rigs), power, today_figures),
         "machine_modes": {str(d): _mode(r) for d, r in rigs.items()},
-        "machine_per_day": {str(d): f.quantize(Decimal("0.01"))
+        "machine_per_day": {str(d): cents(f)
                             for d, f in ((d, _rig_per_day(r)) for d, r in rigs.items())
                             if f is not None},
-        # Machines whose figure is estimated from their hashrate (labelled "تقديري"), and where
-        # each one's hashrate came from: entered, measured (learned) or its card model's reference.
+        # Machines whose figure is an estimate (labelled "تقديري"): none since round 5, when the
+        # estimate from a hashrate went (`_rig_estimated`); the key is kept for the page.
         "machine_per_day_estimate": sorted(str(d) for d, r in rigs.items() if _rig_estimated(r)),
-        "machine_per_day_estimate_source": {str(d): r.get("mining_estimate")
-                                            for d, r in rigs.items() if _rig_estimated(r)},
         "expected_day_estimate": any(_rig_estimated(r) for r in rigs.values()),
         "sources": _sources_view(sources, ordered, names, daily, chart_days, modes),
         "note": NOTE,
@@ -770,7 +774,7 @@ def _expected_day(rigs: dict[int, dict[str, Any]]) -> Decimal | None:
     page). None when nothing is running. "Today" so far is only part of a day, so the strip shows
     this beside it rather than comparing a part day with yesterday's whole one."""
     figures = [f for f in (_rig_per_day(r) for r in rigs.values()) if f is not None]
-    return sum(figures, ZERO).quantize(Decimal("0.01")) if figures else None
+    return cents(sum(figures, ZERO)) if figures else None
 
 
 def _expected_net(db: Session, kind: str, today: date, gross: Decimal | None,
@@ -793,7 +797,7 @@ def day_electricity(db: Session, kind: str, today: date, watts: Decimal,
     if rate is None:
         tariff = cfg_service.tariff_on(db, today, kind)
         rate = tariff.usd_per_kwh if tariff else ZERO
-    return (Decimal(watts) * 24 / 1000 * rate).quantize(Decimal("0.01"))
+    return cents(Decimal(watts) * 24 / 1000 * rate)
 
 
 def _rig_per_day(rig: dict[str, Any]) -> Decimal | None:
@@ -856,9 +860,9 @@ def _sources_view(sources: dict[str, dict[str, Decimal]], ordered: list[str],
             "estimated_usd": acc["estimated"],
             "rental_pct": (acc["rental_hours"] * 100 / hours).quantize(Decimal("0.1")),
             "mining_pct": (acc["mining_hours"] * 100 / hours).quantize(Decimal("0.1")),
-            "rental_per_day": (acc["rental"] / days).quantize(Decimal("0.01")),
-            "mining_per_day": (acc["mining"] / days).quantize(Decimal("0.01")),
-            "net_per_day": (net / days).quantize(Decimal("0.01")),
+            "rental_per_day": cents(acc["rental"] / days),
+            "mining_per_day": cents(acc["mining"] / days),
+            "net_per_day": cents(net / days),
         })
     return {
         "rental_usd": sum((i["rental_usd"] for i in items), ZERO),

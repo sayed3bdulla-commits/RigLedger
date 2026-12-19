@@ -22,7 +22,6 @@ from app.core.money import to_decimal
 from app.integrations.base import IntegrationError, request_json
 
 DEMAND_URL = "https://app-api.salad.com/api/v2/demand-monitor/gpu"
-TIERS = ("low", "mid", "high")
 
 
 @dataclass(frozen=True)

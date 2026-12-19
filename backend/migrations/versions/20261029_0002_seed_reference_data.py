@@ -73,7 +73,7 @@ PLATFORMS = [
 # Defaults apply from the beginning of history; later changes add new versions.
 SETTINGS_EPOCH = "2000-01-01T00:00:00+00:00"
 DEFAULT_SETTINGS = {
-    "timezone": "Asia/Bahrain",  # replaced by DEFAULT_TIMEZONE when it is set
+    "timezone": "UTC",  # replaced by DEFAULT_TIMEZONE when it is set (the installers write it)
     "accounting_day_start_hour": 0,
     "base_currency": "USD",
     "display_currency": "USD",
@@ -92,8 +92,8 @@ BHD_USD = "2.659574468085106382978723404"
 
 
 def first_timezone() -> str:
-    """A new install's accounting timezone: DEFAULT_TIMEZONE (the installers write it), else the
-    old default. Settings can change it later; a typo stops the install instead of being stored."""
+    """A new install's accounting timezone: DEFAULT_TIMEZONE (the installers write it), else
+    UTC. Settings can change it later; a typo stops the install instead of being stored."""
     tz = os.environ.get("DEFAULT_TIMEZONE", "").strip() or str(DEFAULT_SETTINGS["timezone"])
     ZoneInfo(tz)
     return tz

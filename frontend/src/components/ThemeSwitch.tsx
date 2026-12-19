@@ -23,7 +23,7 @@ export function ThemeSwitch() {
         value,
         label: (
           <Tooltip label={t(`theme.${value}`)} withArrow openDelay={300}>
-            <span style={{ display: "flex", alignItems: "center", justifyContent: "center", minWidth: 22, minHeight: 22 }}>
+            <span style={{ display: "flex", alignItems: "center", justifyContent: "center", minWidth: 24, minHeight: 24 }}>
               <Icon size={15} stroke={1.8} aria-hidden />
               <VisuallyHidden>{t(`theme.${value}`)}</VisuallyHidden>
             </span>

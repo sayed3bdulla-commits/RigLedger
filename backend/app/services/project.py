@@ -754,10 +754,39 @@ def save_project(
     on = accounting.business_today(db)
     _set_contributions(db, ctx, project, rows, on)
     _set_items(db, ctx, project, device_ids, card_ids)
+    covered = _cover_earlier_days(db, ctx, project, card_ids, on)
     sync_ownership(db, ctx, on)
     # Completed now: what its cards earned while nobody had entered who paid is divided too.
-    _recompute_history(db, ctx, _first_card_day(db, project.id) if incomplete else None)
+    since = _first_card_day(db, project.id) if incomplete else None
+    _recompute_history(db, ctx, min(filter(None, (since, covered)), default=None))
     return project
+
+
+def _cover_earlier_days(db: Session, ctx: AuditContext, project: Project, card_ids: list[int],
+                        today: date) -> date | None:
+    """A card put in a project also takes its machine's days on the books from before the panel
+    first saw it (history typed in for them), as a move from the machine's first day would
+    (`_cover_from`): otherwise those days have no card and no asset, and go to no partner. Not
+    when another project holds the machine whole: those days are that project's. Answers the
+    earliest day given, if any."""
+    earliest = None
+    for device_id in sorted({c.device_id for c in (db.get(DeviceGpu, i) for i in card_ids) if c}):
+        if db.scalar(select(Asset.project_id).where(
+                Asset.device_id == device_id, Asset.archived_at.is_(None))) is not None:
+            continue
+        first = db.scalar(select(func.min(DailyDevicePnl.day)).where(
+            DailyDevicePnl.device_id == device_id))
+        if first is None:
+            continue
+        before = {r.id: r.installed_on for r in db.scalars(
+            select(DeviceGpu).where(DeviceGpu.device_id == device_id))}
+        _cover_from(db, ctx, device_id, project.id, first, today)
+        moved = [r for r in db.scalars(select(DeviceGpu).where(DeviceGpu.device_id == device_id))
+                 if r.installed_on != before.get(r.id)]
+        if moved:
+            _own_from_start(db, ctx, device_id, project.id, first)
+            earliest = min(filter(None, (earliest, first)))
+    return earliest
 
 
 def _first_card_day(db: Session, project_id: int) -> date | None:
@@ -1547,8 +1576,8 @@ def _period_price_diff(db: Session, project_ids: set[int], first: date, last: da
     if everything:
         return sum((v for (_who, pid), v in coin_value.price_changes(db).items()
                     if pid in project_ids), ZERO)
-    running = dues.running_month(accounting.business_today(db))
-    lo, hi = dues._bucket(first, running), dues._bucket(last, running)  # noqa: SLF001
+    months = dues._months_to(db, accounting.business_today(db))  # noqa: SLF001
+    lo, hi = dues._bucket(first, months), dues._bucket(last, months)  # noqa: SLF001
     return sum((v for (_who, pid, month), v in coin_value.price_changes(db, by_month=True).items()
                 if pid in project_ids and lo <= month <= hi), ZERO)
 

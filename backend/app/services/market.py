@@ -23,7 +23,7 @@ from app.integrations import market as api
 from app.integrations.base import IntegrationError
 from app.models import Device, MarketCardPrice, MarketSample, Rental
 from app.models.common import RentalStatus
-from app.services import accounting, project
+from app.services import accounting, local_currency, project
 from app.services import settings as cfg_service
 from app.services.gpu_catalog import BY_KEY, CARDS, Card, by_platform_name, nosana_card
 from app.services.gpu_prices import AS_OF, USED
@@ -729,9 +729,6 @@ def market(db: Session, now: datetime) -> dict[str, Any]:
     return {**_terms(ctx, db), "cards": [card_view(db, c, **ctx) for c in CARDS]}
 
 
-RENTAL_GROUPS = ("consumer", "datacenter")
-
-
 def rental(db: Session, now: datetime) -> dict[str, Any]:
     """What renting a card costs, from the panel's own hourly readings: each platform's fair price
     an hour (see BAND: outlying listings dropped, halfway between the reasonable low and high),
@@ -740,7 +737,7 @@ def rental(db: Session, now: datetime) -> dict[str, Any]:
     Vast send every listing; Akash and SimplePod their providers' prices; Nosana what a job pays;
     Verda its list."""
     latest = _latest(db)
-    bhd = cfg_service.fx_rate_at(db, "BHD", "USD", now)
+    local = local_currency.rate_row(db, now)
     cards = []
     for card in CARDS:
         rows = []
@@ -784,8 +781,8 @@ def rental(db: Session, now: datetime) -> dict[str, Any]:
         })
     return {
         "collected_at": last_collected(db),
-        "usd_per_bhd": bhd.rate if bhd else None,
-        "bhd_as_of": bhd.as_of if bhd else None,
+        "usd_per_local": local_currency.usd_per_unit(db, now),
+        "local_as_of": local.as_of if local else None,
         "cards": cards,
     }
 

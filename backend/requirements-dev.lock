@@ -1,0 +1,8 @@
+# Test and lint tools for development and CI, on top of requirements.lock:
+#   pip install -r requirements.lock -r requirements-dev.lock && pip install --no-deps -e .
+iniconfig==2.3.1
+packaging==26.3
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.2.0
+ruff==0.17.3

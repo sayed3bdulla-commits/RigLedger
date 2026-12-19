@@ -8,7 +8,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import type { Language } from "../../i18n";
 import { useSection } from "../../section";
 import { ErrorAlert } from "../../components/ui/ErrorAlert";
-import { formatDateTime, formatMoney, trimDecimal } from "../../lib/format";
+import { formatDateTime, formatDay, formatMoney, trimDecimal } from "../../lib/format";
 
 const num = { fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } as const;
 
@@ -43,7 +43,7 @@ export function DeviceRecord({ device }: { device: Device }) {
     <Stack gap="md" aria-label={t("devices.record_of", { name: device.name })}>
       {edit && device.status === "archived" && (
         <Group gap="xs">
-          <Button size="compact-sm" variant="default" loading={restore.isPending} onClick={() => restore.mutate()}>{t("devices.restore")}</Button>
+          <Button size="sm" variant="default" loading={restore.isPending} onClick={() => restore.mutate()}>{t("devices.restore")}</Button>
         </Group>
       )}
       <ErrorAlert error={restore.error} />
@@ -52,14 +52,22 @@ export function DeviceRecord({ device }: { device: Device }) {
         <Text fw={600} size="sm">{t(gpu ? "devices.cards" : "devices.cost")} · <span className="gp-num">{formatMoney(device.total_cost_usd, lang)}</span></Text>
         {gpu && device.cards.length > 0 && (
           <Table.ScrollContainer minWidth={420}>
-            <Table className="gp-compact" verticalSpacing={4}>
+            <Table className="gp-compact" verticalSpacing={4} aria-label={t("devices.cards")}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>{t("machinesUi.col_card")}</Table.Th>
+                  <Table.Th>{t("machinesUi.col_price")}</Table.Th>
+                  <Table.Th>{t("machinesUi.col_serial")}</Table.Th>
+                  <Table.Th>{t("machinesUi.col_removed")}</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
               <Table.Tbody>
                 {device.cards.map((c) => (
                   <Table.Tr key={c.id} c={c.removed_on ? "dimmed" : undefined}>
                     <Table.Td><span dir="ltr">{c.name ?? c.model ?? t("common.none")}</span></Table.Td>
                     <Table.Td style={num}>{formatMoney(c.purchase_price_usd, lang)}</Table.Td>
                     <Table.Td dir="ltr">{c.serial_number ?? ""}</Table.Td>
-                    <Table.Td>{c.removed_on && <Text size="xs">{t("devices.removed", { date: c.removed_on })}</Text>}</Table.Td>
+                    <Table.Td>{c.removed_on && <Text size="xs">{t("devices.removed", { date: formatDay(c.removed_on, lang) })}</Text>}</Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
@@ -77,7 +85,7 @@ export function DeviceRecord({ device }: { device: Device }) {
         {rates.data?.length === 0 && <Text size="sm" c="dimmed">{t("devices.rates_none")}</Text>}
         {rates.data?.map((r) => (
           <Group key={r.id} gap="md" wrap="wrap" align="flex-start">
-            <Text size="sm" style={num}>{r.effective_from}</Text>
+            <Text size="sm" style={num}>{formatDay(r.effective_from, lang)}</Text>
             <Text size="sm">{rateSummary(t, r, lang)}</Text>
           </Group>
         ))}

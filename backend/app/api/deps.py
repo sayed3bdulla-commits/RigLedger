@@ -21,11 +21,9 @@ CSRF_HEADER = "X-CSRF-Token"
 ACTION_PASSWORD_HEADER = "X-Action-Password"  # noqa: S105
 # These prove themselves another way: signing out changes nothing, and the rest take a password in
 # their own request (the account's, or the action password itself).
-OWN_PASSWORD = re.compile(
-    r"^/api/(auth/(logout|change-password)|control/password|devices/\d+/(mining|agent-token))$"
-)
+OWN_PASSWORD = re.compile(r"^/api/(auth/(logout|change-password)|control/password)$")
 # These only work something out and store nothing; they are POSTs for the size of what they're sent.
-LOOKS_ONLY = re.compile(r"^/api/(comparison/\d+|imports/revenue/(columns|preview))$")
+LOOKS_ONLY = re.compile(r"^/api/imports/revenue/(columns|preview)$")
 # Reading the platforms again now (the header's "Refresh data") changes no figure by hand: the
 # owner asked for it without the action password (2026-12-18). Login and permission still apply.
 NO_ACTION_PASSWORD = re.compile(r"^/api/sync/run$")
@@ -54,8 +52,46 @@ class Principal:
     session: UserSession
 
 
-def _check_action_password(request: Request, db: DbSession) -> None:
-    """Every change, on any page, by any account: checked here so a new button can't forget it."""
+def _route_allows(request: Request, user: User) -> bool:
+    """Whether every gate the matched route has (`require()`, `require_owner()`, at any depth)
+    lets this user through: each such dependency carries its test as `allows`."""
+    route = request.scope.get("route")
+    stack = list(getattr(getattr(route, "dependant", None), "dependencies", []))
+    while stack:
+        dep = stack.pop()
+        allows = getattr(dep.call, "allows", None)
+        if allows is not None and not allows(user):
+            return False
+        stack.extend(dep.dependencies)
+    return True
+
+
+def throttled(exc: auth_service.ThrottledError) -> HTTPException:
+    return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, detail="too_many_attempts",
+                         headers={"Retry-After": str(exc.retry_after_seconds)})
+
+
+def check_own_password(db: DbSession, settings: Settings, ctx: AuditContext, user: User,
+                       given: str, detail: str = "wrong_current_password") -> None:
+    """A signed-in user's own sign-in password, where a change asks for it: limited and recorded
+    like the action password, so a stolen session can't be used to guess it."""
+    try:
+        auth_service.check_password_throttle(db, settings, auth_service.OWN_PASSWORD, user.id,
+                                             ctx.ip_address)
+    except auth_service.ThrottledError as exc:
+        raise throttled(exc) from exc
+    if not verify_password(user.password_hash, given):
+        auth_service.record_password_failure(db, ctx, auth_service.OWN_PASSWORD, user.id)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=detail)
+
+
+def _check_action_password(request: Request, db: DbSession, settings: Settings,
+                           user: User) -> None:
+    """Every change, on any page, by any account: checked here so a new button can't forget it.
+    The account's permission for the route is checked first, so an account that may not make the
+    change can't use the answer to test guesses; failures are limited and audited."""
+    if not _route_allows(request, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="forbidden")
     action_hash = auth_service.action_password_hash(db)
     if action_hash is None:
         raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, detail="action_password_not_set")
@@ -64,7 +100,15 @@ def _check_action_password(request: Request, db: DbSession) -> None:
         raise HTTPException(
             status.HTTP_428_PRECONDITION_REQUIRED, detail="action_password_required"
         )
+    ip = client_ip(request)
+    try:
+        auth_service.check_password_throttle(db, settings, auth_service.ACTION_PASSWORD, user.id,
+                                             ip)
+    except auth_service.ThrottledError as exc:
+        raise throttled(exc) from exc
     if not verify_password(action_hash, given):
+        ctx = AuditContext(user.id, ip, getattr(request.state, "request_id", None))
+        auth_service.record_password_failure(db, ctx, auth_service.ACTION_PASSWORD, user.id)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="wrong_password")
 
 
@@ -85,7 +129,7 @@ def current_principal(request: Request, db: DbSession, settings: AppSettings) ->
         and not LOOKS_ONLY.match(request.url.path)
         and not NO_ACTION_PASSWORD.match(request.url.path)
     ):
-        _check_action_password(request, db)
+        _check_action_password(request, db, settings, user)
     request.state.user_id = user.id
     return Principal(user, sess)
 
@@ -101,7 +145,20 @@ def require(permission: Permission):
             raise HTTPException(status.HTTP_403_FORBIDDEN, detail="forbidden")
         return principal
 
+    _check.allows = lambda user: has_permission(user.role, permission)  # see _route_allows
     return _check
+
+
+def require_owner(principal: CurrentPrincipal) -> Principal:
+    """Only the owner: user management (creating accounts, resetting passwords, roles, access).
+    The action password gets lent to partners; holding it must not let one partner take over
+    another's account or make accounts of their own."""
+    if not principal.user.is_owner:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="owner_only")
+    return principal
+
+
+require_owner.allows = lambda user: user.is_owner  # see _route_allows
 
 
 def audit_context(request: Request) -> AuditContext:

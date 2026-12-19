@@ -7,6 +7,8 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: string,
     public readonly retryAfterSeconds?: number,
+    /** What else the server said with the code (e.g. `count` with 409 currency_in_use). */
+    public readonly info?: Record<string, unknown>,
   ) {
     super(code);
     this.name = "ApiError";
@@ -90,8 +92,11 @@ export async function api<T>(
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | null)?.detail;
+    // A detail may also be an object carrying its code and more ({code: "currency_in_use", count: 3}).
+    const obj = detail && typeof detail === "object" && !Array.isArray(detail) ? (detail as Record<string, unknown>) : null;
     const code =
-      typeof detail === "string" ? detail : Array.isArray(detail) ? "validation_error" : "server_error";
+      typeof detail === "string" ? detail : typeof obj?.code === "string" ? obj.code : Array.isArray(detail) ? "validation_error" : "server_error";
+    const info = obj ?? (data && typeof data === "object" ? (data as Record<string, unknown>) : undefined);
     // The server stopped the action before doing anything, so asking and sending again is safe.
     const reason = code === "wrong_password" && actionPassword ? "wrong" : ACTION_REASON[code];
     if (reason && askActionPassword) {
@@ -101,7 +106,7 @@ export async function api<T>(
       return api<T>(path, options, given);
     }
     const retry = Number(res.headers.get("Retry-After"));
-    throw new ApiError(res.status, code, Number.isFinite(retry) && retry > 0 ? retry : undefined);
+    throw new ApiError(res.status, code, Number.isFinite(retry) && retry > 0 ? retry : undefined, info);
   }
   return data as T;
 }

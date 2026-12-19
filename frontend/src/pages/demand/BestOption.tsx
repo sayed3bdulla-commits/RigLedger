@@ -10,11 +10,13 @@ import { dayMoney, isLossDay, type Option, type OptionKey } from "./shared";
  *  electricity (before it under each figure); the higher marked «الأفضل الآن». Estimates, so the
  *  panel carries the project's mark: the word «تقديري» (its hint line) and the hatched edge. The
  *  electricity is the card's published power at today's tariff. */
-export function BestOption({ options, best, allLose, cloreFee, power, watts, price, loading }: {
+export function BestOption({ options, best, allLose, cloreFee, power, watts, price, cardsFailed = false, loading }: {
   options: Option[]; best: OptionKey | null; allLose: boolean;
   /** Clore's host fee in percent, already off its figures; null when it isn't known. */
   cloreFee: number | null;
   power: number | null; watts: number | null; price: string | null;
+  /** The cards' watts and the tariff couldn't be read: say so rather than "not known". */
+  cardsFailed?: boolean;
   loading?: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -51,7 +53,8 @@ export function BestOption({ options, best, allLose, cloreFee, power, watts, pri
       )}
       {!loading && allLose && <p className="dm-loss">{t("demandPage.best.all_lose")}</p>}
       <p className="gp-hint dm-power">
-        {power === null || watts === null || price === null ? t("demandPage.best.no_power")
+        {cardsFailed ? t("demandPage.best.cards_failed")
+          : power === null || watts === null || price === null ? t("demandPage.best.no_power")
           : t("demandPage.best.power", {
             amount: dayMoney(power, lang), watts: ltr(String(watts)),
             price: ltr(`${formatMoney(price, lang, 4)}/${kwhUnit(lang)}`),

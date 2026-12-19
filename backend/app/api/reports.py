@@ -1,4 +1,4 @@
-"""Reports: daily / monthly profit tables, day drill-down, exports."""
+"""Reports: one day's drill-down and the daily report's exports (CSV, XLSX, PDF)."""
 
 from __future__ import annotations
 
@@ -9,10 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app.api.deps import Principal, require
 from app.core.security import Permission
-from app.core.timeutil import utcnow
 from app.db.session import DbSession
-from app.services import exports, home, reports
-from app.services import settings as cfg
+from app.services import exports, reports
 from app.services.reports import ReportError
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -46,26 +44,6 @@ def filters(preset: Preset | None = None, start: Annotated[date | None, Query(al
             "project_id": project_id, "kind": kind}
 
 
-@router.get("/daily")
-def daily(_: Viewer, db: DbSession, f: Annotated[Filters, Depends(filters)]) -> dict[str, Any]:
-    """One row per accounting day in the range (days without results are flagged)."""
-    return exports.plain(_report(db, **f))
-
-
-@router.get("/monthly")
-def monthly(_: Viewer, db: DbSession, f: Annotated[Filters, Depends(filters)]) -> dict[str, Any]:
-    report = _report(db, **f)
-    keys = ("from", "to", "device_id", "project_id", "partners", "by_project", "totals")
-    return exports.plain({k: report[k] for k in keys}
-                         | {"rows": reports.monthly_rows(report, f["preset"] == "all")})
-
-
-@router.get("/all-time")
-def all_time(_: Viewer, db: DbSession, kind: Literal["gpu", "asic"] = "gpu") -> dict[str, Any]:
-    """From the start: the side's totals and each card's (or ASIC machine's) all-time figures."""
-    return exports.plain(home.all_time(db, kind, utcnow()))
-
-
 @router.get("/day/{day}")
 def day(day: date, _: Viewer, db: DbSession,
         kind: Literal["gpu", "asic"] | None = None) -> dict[str, Any]:
@@ -85,7 +63,7 @@ def export(_: Viewer, db: DbSession, f: Annotated[Filters, Depends(filters)],
         body = exports.to_xlsx(report, lang)
     else:
         try:
-            body = exports.to_pdf(report, lang, cfg.accounting_config(db, utcnow()).rounding)
+            body = exports.to_pdf(report, lang)
         except exports.ExportError as exc:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     name = f"daily-report_{report['from']}_{report['to']}.{format}"

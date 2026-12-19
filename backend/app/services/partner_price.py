@@ -11,8 +11,9 @@
 - A card asset in no project uses only the "all" rows.
 - It is set from the business day it is entered; past days do not move. Setting the same scope
   again on the same day replaces that row, which then comes last (a new id).
-- A BHD price is turned into USD with the panel's stored BHD rate at the end of that business day
-  (the rate the electricity page uses); a day before any stored rate uses the earliest one.
+- A price in the local currency (stored as LOCAL, services/local_currency.py) is turned into USD
+  with its stored rate at the end of that business day (the rate the electricity page uses); a day
+  before any stored rate uses the earliest one. A local currency that is the dollar has the rate 1.
 - `distribution.distribute_day` charges a priced partner their equal part of the kWh at this
   price.
 """
@@ -28,24 +29,21 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.money import ZERO
-from app.core.timeutil import accounting_day_bounds, utcnow
 from app.models import (
     Asset,
     Contribution,
-    FxRate,
     OwnershipShare,
     PartnerAllocation,
     PartnerElectricityPrice,
     Project,
 )
 from app.models.common import DistributionNature
-from app.services import accounting, audit
-from app.services import settings as cfg_service
+from app.services import accounting, audit, local_currency
 from app.services.audit import AuditContext
 
 log = logging.getLogger(__name__)
 
-CURRENCIES = ("USD", "BHD")
+CURRENCIES = ("USD", local_currency.LOCAL)
 Source = Literal["own", "all", "tariff"]
 # What a change asks for: a price, the panel's tariff, or (a project) the price for all projects.
 Mode = Literal["price", "tariff", "follow_all"]
@@ -101,39 +99,26 @@ def price_on(db: Session, partner_id: int, day: date, project_id: int | None = N
     return None if row is None or row.amount is None else (row.amount, row.currency)
 
 
-def _earliest_bhd(db: Session) -> FxRate | None:
-    return db.scalars(select(FxRate).where(FxRate.base == "BHD", FxRate.quote == "USD")
-                      .order_by(FxRate.as_of).limit(1)).first()
-
-
 def amount_in_usd(db: Session, day: date, amount: Decimal, currency: str) -> Decimal | None:
-    """An amount in USD at the stored BHD rate at the end of business day `day` (the rate the
-    electricity page uses); a day before any stored rate uses the earliest. None: no BHD rate is
-    stored at all. Also turns a real electricity bill into USD (`electricity_bill`)."""
-    if currency == "USD":
-        return amount
-    config = cfg_service.accounting_config(db, utcnow())
-    end = accounting_day_bounds(day, config.timezone, config.day_start_hour)[1]
-    got = cfg_service.to_usd(db, amount, currency, end)
-    if got is not None:
-        return got[0]
-    earliest = _earliest_bhd(db)
-    return None if earliest is None else amount * earliest.rate
+    """An amount in USD at the local currency's stored rate at the end of business day `day` (the
+    rate the electricity page uses); a day before any stored rate uses the earliest. None: no rate
+    is stored at all. Also turns a real electricity bill into USD (`electricity_bill`)."""
+    return local_currency.amount_in_usd(db, day, amount, currency)
 
 
 def in_usd(db: Session, partner_id: int, day: date, amount: Decimal, currency: str
            ) -> Decimal | None:
-    """A price per kWh in USD on `day`; None when a BHD price finds no rate at all (logged)."""
+    """A price per kWh in USD on `day`; None when a local price finds no rate at all (logged)."""
     got = amount_in_usd(db, day, amount, currency)
     if got is None:
-        log.warning("partner %s has a BHD electricity price but no BHD rate is stored; %s is "
+        log.warning("partner %s has a local electricity price but no rate is stored; %s is "
                     "charged at the tariff", partner_id, day.isoformat())
     return got
 
 
 def usd_per_kwh_on(db: Session, partner_id: int, day: date, project_id: int | None = None
                    ) -> Decimal | None:
-    """Their price on `day` for this project in USD per kWh; None when they have none (or a BHD
+    """Their price on `day` for this project in USD per kWh; None when they have none (or a local
     price finds no rate at all, which is logged: they then pay the tariff rather than a guess)."""
     price = price_on(db, partner_id, day, project_id)
     return None if price is None else in_usd(db, partner_id, day, *price)
@@ -229,13 +214,15 @@ def set_price(db: Session, ctx: AuditContext, partner_id: int, amount: Decimal, 
               project_id: int | None = None) -> PartnerElectricityPrice:
     """Their price per kWh from today's business day, for one project of theirs or (None) all of
     them, and today recomputed with it."""
+    currency = local_currency.normalize(currency)
     if currency not in CURRENCIES:
-        raise PriceError("the currency is USD or BHD")
+        raise PriceError("the currency is USD or the local currency")
     if amount is None or amount < 0:
         raise PriceError("the price is zero or more")
     _check_project(db, partner_id, project_id)
-    if currency == "BHD" and _earliest_bhd(db) is None:
-        raise PriceError("no BHD rate is stored, so a BHD price can't be turned into USD")
+    if currency == local_currency.LOCAL and not local_currency.has_rate(db):
+        raise PriceError("no rate is stored for the local currency, so a price in it can't be "
+                         "turned into USD")
     _change(db, ctx, partner_id, project_id, "price", amount, currency)
     current = applies_on(db, partner_id, accounting.business_today(db), project_id)[0]
     assert current is not None

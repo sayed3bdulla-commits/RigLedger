@@ -203,7 +203,7 @@ describe("overview: the capital and its projects", () => {
       "GET /api/projects?kind=gpu": ok(projects([FIRST], { unassigned: [{ kind: "device", id: 9, name: "Rig-B", project_id: null }] })),
     }));
     await renderApp("/");
-    expect(await within(await panel()).findByText(/خارج أي مشروع: Rig-B/)).toBeInTheDocument();
+    expect(await within(await panel()).findByText("خارج أي مشروع: Rig-B. أرباحه لا تدخل في حصص الشركاء.")).toBeInTheDocument();
   });
 
   it("deletes a project for good after asking and the action password, and says why when the server refuses", async () => {

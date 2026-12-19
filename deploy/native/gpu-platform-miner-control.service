@@ -1,8 +1,10 @@
 [Unit]
-Description=Stop or resume this machine's idle mining as chosen on the panel
+Description=Legacy: pause or resume this machine's own mining container as last chosen on the panel
 After=docker.service
 
 [Service]
 Type=oneshot
+# Kept for installs set up with a miner on the panel's machine; the panel no longer offers the
+# switch, so it only keeps carrying out the last choice. Root, because it talks to Docker's socket.
 ExecStart=/opt/gpu-platform/bin/gpu-miner-control.sh
 TimeoutStartSec=60

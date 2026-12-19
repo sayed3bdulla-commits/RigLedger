@@ -18,8 +18,13 @@ Only the latest commit on the default branch is supported.
 - Keep `.env` / `/etc/gpu-platform/env` private: they hold `SECRET_KEY`, the database password and
   platform keys. Never commit them; only `.env.example` (placeholders) belongs in the repository.
 - Serve the panel over HTTPS only (`APP_ENV=production` enforces an `https://` `PUBLIC_BASE_URL`).
-- Keep `REQUIRE_ACTION_PASSWORD=true` and `ENABLE_API_DOCS=false` in production.
+- Keep `REQUIRE_ACTION_PASSWORD=true` and `ENABLE_API_DOCS=false` in production. The action
+  password is the owner's; lending it lets the borrower make changes (not manage users), so
+  change it when the loan is over.
+- Partner accounts see every partner's figures by design (the books are shared); give an account
+  a lower role, or none, where that is not wanted.
+- Don't tick "Stay signed in" on a shared device: such a session lasts up to 90 days.
 - Backups contain accounting data and password hashes: store them encrypted or offline.
 
-How the panel protects sessions, passwords and the audit log is described in
-[docs/SECURITY.md](docs/SECURITY.md).
+How the panel protects sessions, passwords, the action password, the public endpoints and the
+audit log is described in [docs/SECURITY.md](docs/SECURITY.md).

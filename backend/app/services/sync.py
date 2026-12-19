@@ -1,7 +1,7 @@
 """Sync every 15 minutes: platform data -> snapshots, rentals, revenue, payouts; then recompute and
 alerts. Kryptex's rewards and payouts are read hourly, its workers and balance every pass.
 
-Rules (GPU.md §5, §16):
+Rules:
 - Every raw payload is stored before anything is derived from it.
 - Upserts key on source ids, so re-running a pass can't duplicate anything.
 - One account's failure never stops the others. A failed pass adds no data and is not "success".
@@ -32,7 +32,7 @@ from app.core.timeutil import hours_between, utcnow
 from app.integrations import clore as clore_api
 from app.integrations import kryptex as kryptex_api
 from app.integrations import prices
-from app.integrations.base import IntegrationError, make_client
+from app.integrations.base import IntegrationError, make_client, parse_decimal
 from app.models import (
     Device,
     DevicePlatformLink,
@@ -64,7 +64,6 @@ from app.models.common import (
 from app.services import (
     accounting,
     alerts,
-    audit,
     distribution,
     enrolment,
     market,
@@ -427,7 +426,7 @@ def _wallet_balances(payload: Any) -> dict[str, Decimal]:
     out: dict[str, Decimal] = {}
     for w in wallets if isinstance(wallets, list) else []:
         if isinstance(w, dict) and isinstance(w.get("name"), str):
-            balance = clore_api.to_decimal(w.get("balance"))
+            balance = parse_decimal(w.get("balance"))
             if balance is not None:
                 out[clore_api.currency_code(w["name"])] = balance
     return out
@@ -690,7 +689,6 @@ def sync_clore(
     if not isinstance(servers, list):
         raise IntegrationError("bad_response", "Clore my_servers: no servers list")
     c.fetched = len(servers)
-    rental_policy: dict[int, list[bool]] = {}
     for item in servers:
         if not isinstance(item, dict):
             c.skipped += 1
@@ -717,9 +715,6 @@ def sync_clore(
             if server.is_rented
             else OperatingState.LISTED
         )
-        if device_id is not None:
-            rental_policy.setdefault(device_id, []).append(
-                server.online is True and not server.is_rented)
         db.add(
             DeviceStatusSnapshot(
                 integration_account_id=account.id,
@@ -737,17 +732,6 @@ def sync_clore(
         )
         c.inserted += 1
         _sync_clore_rentals(db, account, server, device_id, now, raw.id, c)
-    for device_id, available_states in rental_policy.items():
-        device = db.get(Device, device_id)
-        if device is None or device.mining_mode != "automatic":
-            continue
-        # Fail closed: mine only when every linked Clore server is confirmed online and unrented.
-        wanted = all(available_states)
-        if device.mining_wanted != wanted:
-            audit.record(db, SYSTEM_CTX, "update", "device_mining_auto", device.id,
-                         {"mining_wanted": device.mining_wanted},
-                         {"mining_wanted": wanted, "reason": "Clore availability"})
-            device.mining_wanted = wanted
     _raw(db, run, account, "wallets", client.wallets(), now)
     _wallet_opening(db, account, now, c)
     _wallet_credits(db, account, now, c)
@@ -827,7 +811,7 @@ def _upsert_payout(
     raw_id: int,
     c: Counts,
 ) -> None:
-    amount = kryptex_api.to_decimal(item.get("received"))
+    amount = parse_decimal(item.get("received"))
     paid_at = kryptex_api.parse_time(item.get("date"))
     if amount is None or amount <= 0 or paid_at is None:
         c.skipped += 1
@@ -897,8 +881,8 @@ def _estimate_from_balance(
     takes its place. A drop is a payout, and the first reading is only a starting point."""
     if previous is None or not isinstance(previous.payload, dict) or not isinstance(balance, dict):
         return
-    before = kryptex_api.to_decimal(previous.payload.get("total"))
-    after = kryptex_api.to_decimal(balance.get("total"))
+    before = parse_decimal(previous.payload.get("total"))
+    after = parse_decimal(balance.get("total"))
     if before is None or after is None or after <= before:
         return
     earned = after - before
@@ -956,7 +940,7 @@ def sync_kryptex(
         raw = _raw(db, run, account, "reward-chart", chart, now)
         c.fetched += len(chart)
         for point in chart:
-            day, amount = kryptex_api.reward_day(point), kryptex_api.to_decimal(point.get("reward"))
+            day, amount = kryptex_api.reward_day(point), parse_decimal(point.get("reward"))
             if day is None or amount is None or amount < 0:
                 c.skipped += 1
                 continue
@@ -1203,24 +1187,6 @@ def _run_account(
     return run
 
 
-def run_one(
-    db: Session,
-    settings: Settings,
-    account: IntegrationAccount,
-    *,
-    transport: httpx.BaseTransport | None = None,
-    now: datetime | None = None,
-    sleep: Any = None,
-) -> SyncRun:
-    """One Kryptex account read now, as the hourly pass would: for an address just added, so its
-    figures show at once. The same requests as one account of a pass, no more."""
-    import time
-
-    now = now or utcnow()
-    with make_client(transport) as http:
-        return _run_account(db, settings, account, "kryptex", http, now, sleep or time.sleep, True)
-
-
 def run_pass(
     db: Session,
     settings: Settings,
@@ -1254,6 +1220,13 @@ def run_pass(
         except IntegrationError as exc:
             db.rollback()
             summary["prices"] = {"error": f"{exc.kind}: {exc}"}
+        # The local currency's rate, at most once a day when the owner turned it on; a failure
+        # keeps the last rate and never stops the pass.
+        from app.services import local_currency  # imports settings, which this module uses
+
+        if (rate := local_currency.auto_rate(db, http, now, sleep, force)) is not None:
+            summary["local_rate"] = rate
+        db.commit()
         if settings.market_enabled:
             summary["market"] = market.collect(db, http, now, sleep, force)
             db.commit()
@@ -1425,10 +1398,6 @@ def backfill_links(db: Session, link: DevicePlatformLink) -> int:
             rec.device_id = link.device_id
             count += 1
     return count
-
-
-def online_devices(db: Session) -> list[Device]:
-    return list(db.scalars(select(Device).where(Device.archived_at.is_(None))))
 
 
 def collection(db: Session, now: datetime | None = None) -> dict[str, Any]:

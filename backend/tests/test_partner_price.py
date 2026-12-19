@@ -1,6 +1,6 @@
 """The owner's rule of 2026-11-27: a partner can have their own electricity price per kWh (USD or
-BHD), from the day it is set. They pay their part of the kWh at that price; the gap to the real
-tariff is charged to nobody, and nobody else's figures move."""
+the local currency), from the day it is set. They pay their part of the kWh at that price; the
+gap to the real tariff is charged to nobody, and nobody else's figures move."""
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
@@ -86,24 +86,24 @@ class TestOwnPrice:
         assert a["electricity"] == D(80) * D("0.5") * D("0.05") == D(2)  # their equal half
         assert a["net"] == D("7.5") - D(2)
 
-    def test_bhd_price_uses_the_stored_rate(self, db, monkeypatch):
+    def test_local_price_uses_the_stored_rate(self, db, monkeypatch):
         _p, rig, ids = world(db)
-        db.execute(delete(FxRate).where(FxRate.base == "BHD"))
-        db.add(FxRate(base="BHD", quote="USD", rate=D("2.65"), source="test",
+        db.execute(delete(FxRate).where(FxRate.base == "LOCAL"))
+        db.add(FxRate(base="LOCAL", quote="USD", rate=D("2.65"), source="test",
                       as_of=datetime(2026, 11, 1, tzinfo=UTC)))
         db.flush()
-        priced(db, monkeypatch, ids["A"], "0.010", "BHD")
+        priced(db, monkeypatch, ids["A"], "0.010", "LOCAL")
         assert partner_price.usd_per_kwh_on(db, ids["A"], DAY1) == D("0.0265")
         day_of(db, rig, DAY1)
         assert realized(db, DAY1)[ids["A"]]["electricity"] == D(40) * D("0.0265")
 
-    def test_bhd_before_any_rate_uses_the_earliest(self, db, monkeypatch):
+    def test_local_before_any_rate_uses_the_earliest(self, db, monkeypatch):
         _p, _rig, ids = world(db)
-        db.execute(delete(FxRate).where(FxRate.base == "BHD"))
-        db.add(FxRate(base="BHD", quote="USD", rate=D("2.65"), source="test",
+        db.execute(delete(FxRate).where(FxRate.base == "LOCAL"))
+        db.add(FxRate(base="LOCAL", quote="USD", rate=D("2.65"), source="test",
                       as_of=datetime(2026, 11, 1, tzinfo=UTC)))
         db.flush()
-        priced(db, monkeypatch, ids["A"], "0.010", "BHD", on=date(2026, 10, 1))
+        priced(db, monkeypatch, ids["A"], "0.010", "LOCAL", on=date(2026, 10, 1))
         assert partner_price.usd_per_kwh_on(db, ids["A"], date(2026, 10, 5)) == D("0.0265")
 
     def test_days_before_the_price_do_not_move(self, db, monkeypatch):

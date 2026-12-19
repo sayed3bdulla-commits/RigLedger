@@ -19,8 +19,9 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.core.money import ZERO
+from app.core.money import ZERO, cents
 from app.integrations import kryptex as kryptex_api
+from app.integrations.base import parse_decimal
 from app.models import (
     DailyDevicePnl,
     Device,
@@ -139,7 +140,7 @@ def _measured(days: list[dict[str, Any]]) -> dict[str, Any] | None:
     full = [d["usd"] for d in days if d["full"]]
     if not full:
         return None
-    return {"usd": (sum(full, ZERO) / len(full)).quantize(CENT), "days": len(full)}
+    return {"usd": cents(sum(full, ZERO) / len(full)), "days": len(full)}
 
 
 def _pool(db: Session, account: IntegrationAccount, now: datetime) -> dict[str, Any] | None:
@@ -154,7 +155,7 @@ def _pool(db: Session, account: IntegrationAccount, now: datetime) -> dict[str, 
         for p in snap.payload
         if isinstance(p, dict)
         and (day := kryptex_api.reward_day(p)) is not None
-        and (amount := kryptex_api.to_decimal(p.get("reward"))) is not None
+        and (amount := parse_decimal(p.get("reward"))) is not None
         and day < now.astimezone(UTC).date()
     )
     started = next((i for i, (_d, amount) in enumerate(points) if amount > 0), None)
@@ -167,7 +168,7 @@ def _pool(db: Session, account: IntegrationAccount, now: datetime) -> dict[str, 
     usd = _usd(db, per_day, coin, now)
     if usd is None:
         return None
-    return {"usd": usd.quantize(CENT), "days": len(finished), "coin": per_day, "currency": coin}
+    return {"usd": cents(usd), "days": len(finished), "coin": per_day, "currency": coin}
 
 
 def average_hashrate(db: Session, device_id: int, now: datetime) -> dict[str, Any] | None:
@@ -225,7 +226,7 @@ def _expected(
         return None
     info = snap.payload
     net, block_time, reward, fee = (
-        kryptex_api.to_decimal(info.get(k)) for k in ("net_hashrate", "block_time", "block_reward",
+        parse_decimal(info.get(k)) for k in ("net_hashrate", "block_time", "block_reward",
                                                       "fee")
     )
     if not (net and net > 0 and block_time and block_time > 0 and reward and reward > 0
@@ -235,7 +236,7 @@ def _expected(
     usd = _usd(db, per_day, coin, now)
     if usd is None:
         return None
-    return {"usd": usd.quantize(CENT), "coin": per_day, "currency": coin,
+    return {"usd": cents(usd), "coin": per_day, "currency": coin,
             "network_hashrate": net, "block_reward": reward, "fee": fee}
 
 
@@ -319,7 +320,7 @@ def workers_expected(db: Session, device_id: int, today: date, now: datetime
         hours = max(hours, watched)
     if found is None:
         return None
-    return {**found, "usd": usd.quantize(CENT), "coin": coin, "hashrate": hs, "hours": hours,
+    return {**found, "usd": cents(usd), "coin": coin, "hashrate": hs, "hours": hours,
             "workers": workers}
 
 
@@ -327,7 +328,7 @@ def _owner(db: Session, device_id: int, today: date) -> Decimal | None:
     rate = cfg_service.device_rate_on(db, device_id, today)
     if rate is None or rate.mining_estimate_usd_per_hour is None:
         return None
-    return (rate.mining_estimate_usd_per_hour * 24).quantize(CENT)
+    return cents(rate.mining_estimate_usd_per_hour * 24)
 
 
 def _gap(figure: dict[str, Any] | None, base: Decimal | None) -> Decimal | None:

@@ -29,14 +29,14 @@ const DATA: InvoiceData = {
   partner: { id: 1, name: "أحمد", code: "P1" }, kind: "gpu", month: "2026-11", month_name: { ar: "نوفمبر 2026", en: "November 2026" },
   from: "2026-11-01", to: "2026-12-01", last: "2026-11-30", issued_on: "2026-12-03", number: "INV-G-202611-001", days: 30,
   status: "paid", whole_month: true, paid: { usd: "61.00", on: "2026-12-01", month: "2026-11" },
-  money: { rental_usd: "70.00", mining_usd: "10.00", revenue_usd: "80.00", fees_usd: "4.00", electricity_usd: "12.76", electricity_bhd: "4.798",
+  money: { rental_usd: "70.00", mining_usd: "10.00", revenue_usd: "80.00", fees_usd: "4.00", electricity_usd: "12.76", electricity_local: "4.798",
     expenses_usd: "2.24", net_usd: "61.00", total_usd: "61.00", adjustments: [],
-    platform_fees_usd: "2.75", fixed_fee_usd: "1.25", fixed_fee_bhd: "0.470", net_bhd: "22.936", total_bhd: "22.936" },
-  electricity: { kwh: "300", project_kwh: "600", cost_usd: "12.76", cost_bhd: "4.798", tariff_usd_per_kwh: "0.04255319", tariff_bhd_per_kwh: "0.016000",
-    effective_usd_per_kwh: "0.042533", effective_bhd_per_kwh: "0.015993", bhd_usd: "2.659574468" },
+    platform_fees_usd: "2.75", fixed_fee_usd: "1.25", fixed_fee_local: "0.470", net_local: "22.936", total_local: "22.936" },
+  electricity: { kwh: "300", project_kwh: "600", cost_usd: "12.76", cost_local: "4.798", tariff_usd_per_kwh: "0.04255319", tariff_local_per_kwh: "0.016000",
+    effective_usd_per_kwh: "0.042533", effective_local_per_kwh: "0.015993", local_usd: "2.659574468" },
   work,
   recovery: { capital: "500", recovered: "125", remaining: "375", recovered_pct: "25.0", recent_net: "60", recent_days: 30, avg_daily: "2", days_left: 188 },
-  projects: [{ id: 7, name: "RTX 3090", percent: "50", kwh: "300", electricity_bhd: "4.798", price: { source: "tariff", usd_per_kwh: "0.04255319", bhd_per_kwh: "0.016000" },
+  projects: [{ id: 7, name: "RTX 3090", percent: "50", kwh: "300", electricity_local: "4.798", price: { source: "tariff", usd_per_kwh: "0.04255319", local_per_kwh: "0.016000" },
     rental_pct: "68.0", mining_pct: "15.3", worked_days: "25.0", net: "61", rental_usd: "70.00", mining_usd: "10.00", revenue: "80.00", electricity: "12.76" }],
   expenses: [{ id: 3, day: "2026-11-10", category: "cooling", description: "مروحة", amount_usd: "4.48" }],
 };
@@ -96,6 +96,56 @@ describe("invoice", () => {
     expect(row).toHaveTextContent("$10.00");
     expect(row).toHaveTextContent("4.798 د.ب");
     expect(row).toHaveTextContent("$61.00");
+  });
+
+  // Round 6: the install's own local currency, its places and sub-unit, or none beside the dollar.
+  const openWith = async (currency: Record<string, unknown>, data: InvoiceData) => {
+    mockApi({
+      "GET /api/auth/me": ok(makeMe("viewer")),
+      "GET /api/settings": ok({ timezone: "Asia/Bahrain", local_currency: currency }),
+      "GET /api/dues?kind=gpu": ok(DUES),
+      "GET /api/invoices?kind=gpu&partner_id=1": ok([SAVED]),
+      "GET /api/invoices/period?month=2026-11": PERIOD,
+      "GET /api/invoices/5": ok({ ...SAVED, data }),
+    });
+    const months = await openMonths();
+    await userEvent.click(await within(months).findByRole("button", { name: "فاتورة أحمد لشهر نوفمبر 2026" }));
+    const dialog = await screen.findByRole("dialog", { name: /فاتورة أحمد/ });
+    await within(dialog).findAllByText("2026-11-01 → 2026-12-01");
+    return dialog;
+  };
+
+  it("writes riyals to two places, with the tariff in halalas", async () => {
+    const SAR = { code: "SAR", name_en: "Saudi riyals", name_ar: "الريال السعودي", symbol_en: "SR", symbol_ar: "ر.س", decimals: 2,
+      subunit_en: "halalas", subunit_ar: "هللة", subunit_factor: 100, is_usd: false, rate: null, auto_rate: false, in_use: true };
+    const dialog = await openWith(SAR, {
+      ...DATA,
+      money: { ...DATA.money, electricity_local: "47.84", fixed_fee_local: "4.69", net_local: "228.72", total_local: "228.72" },
+      electricity: { ...DATA.electricity, cost_local: "47.84", tariff_local_per_kwh: "0.160000", effective_local_per_kwh: "0.159500", local_usd: "0.2667" },
+      projects: [{ ...DATA.projects[0], electricity_local: "47.84", price: { source: "tariff", usd_per_kwh: "0.04255319", local_per_kwh: "0.160000" } }],
+    });
+    await waitFor(() => expect(dialog).toHaveTextContent("صافي الربح (228.72 ر.س)"));
+    expect(dialog).toHaveTextContent("رسوم المنصة والسحب (4.69 ر.س)");
+    expect(dialog).toHaveTextContent("0.16 ر.س لكل KWH (16.0 هللة)");
+    expect(dialog).not.toHaveTextContent("د.ب");
+    expect(dialog).not.toHaveTextContent("فلس");
+    const row = within(within(dialog).getByRole("region", { name: "مشاريعك وما حصّله كل مشروع" })).getByText("RTX 3090").closest("tr")!;
+    expect(row).toHaveTextContent("47.84 ر.س");
+  });
+
+  it("shows each amount once when the local currency is the dollar", async () => {
+    const USD = { code: "USD", name_en: "US dollars", name_ar: "الدولار الأمريكي", symbol_en: "$", symbol_ar: "$", decimals: 2,
+      subunit_en: "cents", subunit_ar: "سنت", subunit_factor: 100, is_usd: true, rate: null, auto_rate: false, in_use: false };
+    const dialog = await openWith(USD, {
+      ...DATA,
+      money: { ...DATA.money, electricity_local: "12.76", fixed_fee_local: "1.25", net_local: "61.00", total_local: "61.00" },
+      electricity: { ...DATA.electricity, cost_local: "12.76", tariff_local_per_kwh: "0.04255319", effective_local_per_kwh: "0.042533", local_usd: "1" },
+    });
+    await waitFor(() => expect(dialog).not.toHaveTextContent("صافي الربح ("));
+    expect(dialog).not.toHaveTextContent("رسوم المنصة والسحب (");
+    expect(dialog).not.toHaveTextContent("الكهرباء (");
+    expect(dialog).not.toHaveTextContent("د.ب");
+    expect(dialog).not.toHaveTextContent("1 $ =");
   });
 
   it("says nothing of renting or cards on an ASIC partner's invoice", async () => {
@@ -158,7 +208,7 @@ describe("invoice", () => {
     const sara = (await within(await openMonths()).findByText("سارة")).closest("li")!;
     await userEvent.click(within(sara as HTMLElement).getByRole("button", { name: "دفع المستحق" }));
     const pay = await screen.findByRole("dialog", { name: "دفع مستحق سارة عن شهر نوفمبر 2026" });
-    await userEvent.click(within(pay).getByRole("button", { name: "حفظ" }));
+    await userEvent.click(within(pay).getByRole("button", { name: "تسجيل الدفعة" }));
     const dialog = await screen.findByRole("dialog", { name: /فاتورة سارة/ });
     expect(dialog).toHaveTextContent("سُجّل الدفع وحُفظت فاتورته مع الشريك");
     expect(await within(dialog).findByRole("link", { name: "تنزيل الفاتورة PDF" })).toHaveAttribute("href", "/api/invoices/7/pdf?lang=ar");

@@ -3,9 +3,10 @@
 #
 # It swaps the code for this PC's own token (kept in a file only this Windows user can read) and installs the
 # agent, which finds the cards (nvidia-smi) and sends their readings every minute from a hidden scheduled task.
-# It never changes fan, power or clock settings and never downloads or starts a miner unless told to:
-#   -MinerStart <path>    optional: a .bat or .exe that starts your miner, run as it is (no arguments). The panel
-#                         can then stop and start it.
+# It never changes fan, power or clock settings and never downloads or starts a miner unless told to (legacy,
+# for PCs that mine when not rented):
+#   -MinerStart <path>    optional: a .bat or .exe that starts your miner, run as it is (no arguments). The agent
+#                         then keeps it running.
 #   -MinerProcess <name>  optional, with -MinerStart: the miner's process name, so exactly one copy is kept running.
 # Run again with a new code from the panel to replace this PC's token (the old one stops working); miner settings
 # from an earlier install are kept unless new ones are given. Prints nothing secret.

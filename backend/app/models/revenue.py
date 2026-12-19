@@ -1,7 +1,7 @@
 """Rentals, revenue records, payouts and FX rates.
 
 Idempotency: every imported row carries `(platform_id, source_record_id)` with a UNIQUE
-constraint. Re-running an import can only upsert, never duplicate (GPU.md §16).
+constraint. Re-running an import can only upsert, never duplicate.
 
 Facts vs estimates: `revenue_records.nature` separates actual from estimate. Mining
 credited earnings (`platform_reported`) and wallet payouts (`wallet_payout`) are the same
@@ -99,7 +99,7 @@ class FxRate(IdMixin, CreatedAtMixin, Base):
         Index("ix_fx_rates_pair_time", "base", "quote", "as_of"),
     )
 
-    base: Mapped[str] = mapped_column(String(32))  # BTC, CLORE, BHD...
+    base: Mapped[str] = mapped_column(String(32))  # BTC, CLORE, LOCAL (the local currency)
     quote: Mapped[str] = mapped_column(String(32))  # USD
     rate: Mapped[Decimal] = mapped_column(Rate)
     as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))

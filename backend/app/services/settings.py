@@ -64,14 +64,39 @@ def accounting_config(db: Session, at: datetime) -> AccountingConfig:
     )
 
 
-def tariff_on(db: Session, day: date, kind: str = "gpu") -> ElectricityTariff | None:
-    """Graphics cards and ASIC machines are billed at different prices."""
-    return db.scalars(
+@dataclass(frozen=True)
+class TariffDay:
+    """The tariff in force on a day: as entered (`amount` in `currency`) and in USD on that day.
+    A local price follows the rate day by day, so the USD figure of a local tariff moves with it
+    while the price entered stays what it was."""
+
+    id: int
+    kind: str
+    effective_from: date
+    amount: Decimal
+    currency: str
+    usd_per_kwh: Decimal
+    notes: str | None
+
+
+def tariff_on(db: Session, day: date, kind: str = "gpu") -> TariffDay | None:
+    """Graphics cards and ASIC machines are billed at different prices. None with no tariff, or
+    with a local one and no rate stored at all."""
+    from app.services import local_currency  # imports this module
+
+    row = db.scalars(
         select(ElectricityTariff)
         .where(ElectricityTariff.effective_from <= day, ElectricityTariff.kind == kind)
         .order_by(ElectricityTariff.effective_from.desc())
         .limit(1)
     ).first()
+    if row is None:
+        return None
+    usd = local_currency.amount_in_usd(db, day, row.amount, row.currency)
+    if usd is None:
+        return None
+    return TariffDay(id=row.id, kind=row.kind, effective_from=row.effective_from,
+                     amount=row.amount, currency=row.currency, usd_per_kwh=usd, notes=row.notes)
 
 
 def device_rate_on(db: Session, device_id: int, day: date) -> DeviceRate | None:
@@ -81,6 +106,15 @@ def device_rate_on(db: Session, device_id: int, day: date) -> DeviceRate | None:
         .order_by(DeviceRate.effective_from.desc())
         .limit(1)
     ).first()
+
+
+def latest_usd_rate(db: Session, currency: str) -> tuple[Decimal | None, datetime | None]:
+    """Dollars per unit of `currency` now and when that rate was published (a dollar is 1, with no
+    date); (None, None) without a rate."""
+    if currency == "USD":
+        return Decimal(1), None
+    fx = fx_rate_at(db, currency, "USD", utcnow())
+    return (fx.rate, fx.as_of) if fx else (None, None)
 
 
 def fx_rate_at(db: Session, base: str, quote: str, at: datetime) -> FxRate | None:
@@ -96,9 +130,16 @@ def fx_rate_at(db: Session, base: str, quote: str, at: datetime) -> FxRate | Non
 def to_usd(db: Session, amount: Decimal, currency: str, at: datetime
            ) -> tuple[Decimal, int | None] | None:
     """(usd_amount, fx_rate_id) or None when no rate exists — callers must flag, not guess."""
-    if currency == "USD":
-        return amount, None
+    from app.services import local_currency  # imports this module
+
+    if currency == "USD" or (currency == local_currency.LOCAL
+                             and local_currency.current(db).is_usd):
+        return amount, None  # a local currency that is the dollar has the rate 1
     fx = fx_rate_at(db, currency, "USD", at)
+    if fx is None and currency == local_currency.LOCAL:
+        # A moment before the first rate entered uses that first rate (a past amount entered
+        # with today's rate must not be refused).
+        fx = local_currency.earliest_row(db)
     if fx is None:
         return None
     return amount * fx.rate, fx.id

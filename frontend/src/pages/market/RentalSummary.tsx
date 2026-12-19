@@ -4,8 +4,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { marketApi } from "../../api/market";
+import { ErrorAlert } from "../../components/ui/ErrorAlert";
 import type { Language } from "../../i18n";
-import { currencyCode } from "../../lib/panel";
+import { currencyCode, localIsUsd } from "../../lib/panel";
 import { type Currency, HOUR_PRESETS, NAMES, pricer } from "./RentalPrices";
 
 /** One card's rental price at the top of its page: typical, lowest, how many platforms, what
@@ -16,17 +17,19 @@ export function RentalSummary({ cardKey }: { cardKey: string }) {
   const q = useQuery({ queryKey: ["gpu-market", "rental"], queryFn: marketApi.rental });
   const [currency, setCurrency] = useState<Currency>("USD");
   const card = q.data?.cards.find((c) => c.key === cardKey);
+  // Said, not hidden: without it the rental prices would just be missing from the page.
+  if (q.error) return <ErrorAlert error={q.error} title={t("machinesUi.rental_failed")} />;
   if (!card) return null;
-  const rate = q.data?.usd_per_bhd ? Number(q.data.usd_per_bhd) : null;
+  const rate = q.data?.usd_per_local ? Number(q.data.usd_per_local) : null;
   const m = pricer(currency, rate, lang);
   const typical = Number(card.typical), lowest = Number(card.lowest);
   return (
     <section aria-labelledby="rent-summary-title" className="rent-summary">
       <Group justify="space-between" align="flex-end" mb="sm" wrap="wrap" gap="sm">
         <Title order={2} id="rent-summary-title">{t("rent.summary_title")}</Title>
-        {rate !== null && (
-          <SegmentedControl size="xs" aria-label={t("rent.currency")} value={currency} onChange={(v) => setCurrency(v as Currency)}
-            data={[{ value: "USD", label: "USD" }, { value: "BHD", label: currencyCode("BHD") }]} />
+        {rate !== null && !localIsUsd() && (
+          <SegmentedControl size="sm" aria-label={t("rent.currency")} value={currency} onChange={(v) => setCurrency(v as Currency)}
+            data={[{ value: "USD", label: "USD" }, { value: "LOCAL", label: currencyCode("LOCAL") }]} />
         )}
       </Group>
       <div className="rent-facts">

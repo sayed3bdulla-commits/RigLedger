@@ -12,6 +12,7 @@ import type { Language } from "../i18n";
 import { errorMessage } from "../lib/format";
 import { shrinkImage } from "../lib/shrinkImage";
 import { formatNumber } from "../lib/figures";
+import { ConfirmModal } from "./ConfirmModal";
 
 /** As the server: at most this many pictures on one invoice, and this many characters. */
 export const MAX_IMAGES = 12;
@@ -85,6 +86,8 @@ export function InvoiceNotes({ noteKey, editing, onEditing, onViewing }: {
   const [problem, setProblem] = useState<string | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const [dropping, setDropping] = useState(false);
+  // The picture about to be deleted, asked about first: a deleted picture can't be brought back.
+  const [deleting, setDeleting] = useState<{ id: number; n: number } | null>(null);
   const box = useRef<HTMLElement>(null);
   const images = note.data?.images ?? [];
   const text = note.data?.text ?? "";
@@ -109,8 +112,8 @@ export function InvoiceNotes({ noteKey, editing, onEditing, onViewing }: {
   });
   const remove = useMutation({
     mutationFn: (id: number) => notesApi.removeImage(id),
-    onSuccess: refresh,
-    onError: (err) => setProblem(noteError(t, err)),
+    onSuccess: () => { setDeleting(null); refresh(); },
+    onError: (err) => { setDeleting(null); setProblem(noteError(t, err)); },
   });
 
   const add = async (files: File[]) => {
@@ -175,8 +178,8 @@ export function InvoiceNotes({ noteKey, editing, onEditing, onViewing }: {
                 <img src={notesApi.imageUrl(img.id)} alt="" loading="lazy" width={76} height={76} />
               </button>
               {editing && (
-                <ActionIcon className="inv-thumb-x" size={20} radius="xl" color="bad" variant="filled" loading={remove.isPending && remove.variables === img.id}
-                  aria-label={t("inv_notes.remove", { n: i + 1 })} onClick={() => remove.mutate(img.id)}><IconX size={12} /></ActionIcon>
+                <ActionIcon className="inv-thumb-x" size={24} radius="xl" color="bad" variant="filled" loading={remove.isPending && remove.variables === img.id}
+                  aria-label={t("inv_notes.remove", { n: i + 1 })} onClick={() => setDeleting({ id: img.id, n: i + 1 })}><IconX size={12} /></ActionIcon>
               )}
             </div>
           ))}
@@ -199,13 +202,16 @@ export function InvoiceNotes({ noteKey, editing, onEditing, onViewing }: {
         <Group justify="space-between" align="flex-end" gap="xs" wrap="wrap">
           <Text size="xs" c="dimmed" maw={520}>{t("inv_notes.hint")} · {t("inv_notes.count", { n: images.length, max: MAX_IMAGES })}</Text>
           <Group gap="xs">
-            <Button variant="default" size="xs" onClick={() => onEditing(false)}>{draft.trim() === text.trim() ? t("inv_notes.close") : t("common.cancel")}</Button>
+            <Button variant="default" size="xs" onClick={() => onEditing(false)}>{draft.trim() === text.trim() ? t("common.close") : t("common.cancel")}</Button>
             <Button size="xs" loading={save.isPending} disabled={draft.trim() === text.trim()} onClick={() => save.mutate()}>{t("inv_notes.save")}</Button>
           </Group>
         </Group>
       )}
 
       <Viewer images={images} index={viewing} onIndex={setViewing} />
+      <ConfirmModal opened={deleting !== null} zIndex={400} onClose={() => setDeleting(null)} busy={remove.isPending}
+        title={t("inv_notes.remove_title", { n: deleting?.n ?? 0 })} body={t("inv_notes.remove_body")}
+        confirmLabel={t("inv_notes.remove_yes")} onConfirm={() => { if (deleting) remove.mutate(deleting.id); }} />
     </section>
   );
 }

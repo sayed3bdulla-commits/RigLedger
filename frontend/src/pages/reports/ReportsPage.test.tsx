@@ -40,7 +40,7 @@ function routes(detail: unknown = DETAIL) {
 
 async function openDay() {
   await renderApp("/earnings");
-  const grid = await screen.findByRole("group", { name: "صافي كل يوم من آخر 30 يوم" });
+  const grid = await screen.findByRole("group", { name: "صافي كل يوم من آخر 30 يومًا" });
   await userEvent.click(within(grid).getByRole("button", { name: /\$9\.00/ }));
   return screen.findByRole("dialog", { name: /2026-10-01/ });
 }

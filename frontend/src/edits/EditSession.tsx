@@ -1,10 +1,11 @@
 import { ActionIcon, Alert, Button, CloseButton, Group, Text, TextInput, Tooltip } from "@mantine/core";
 import { IconPencil } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { withOnePassword } from "../api/client";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { errorMessage } from "../lib/format";
 
 /** One change waiting to be saved: what it is, from what to what, and the call that makes it. */
@@ -77,11 +78,21 @@ function EditBar({ staged, setStaged, editing, setEditing, unstage }: {
   staged: StagedEdit[]; setStaged: (fn: (list: StagedEdit[]) => StagedEdit[]) => void;
   editing: boolean; setEditing: (on: boolean) => void; unstage: (key: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<number | null>(null);
-  if (!editing && staged.length === 0 && saved === null) return null;
+  const [discarding, setDiscarding] = useState(false);
+  const shown = editing || staged.length > 0 || saved !== null;
+  // The bar is fixed at the foot of the screen: the page gets room under its last panel while it shows.
+  useEffect(() => {
+    if (!shown) return;
+    document.body.setAttribute("data-edit-bar", "");
+    return () => document.body.removeAttribute("data-edit-bar");
+  }, [shown]);
+  if (!shown) return null;
+  // Before → after in reading order: the arrow points the way the line is read.
+  const arrow = i18n.dir() === "rtl" ? "←" : "→";
   const saveAll = async () => {
     setBusy(true);
     setSaved(null);
@@ -102,7 +113,7 @@ function EditBar({ staged, setStaged, editing, setEditing, unstage }: {
   };
   return (
     <aside className="edit-bar" role="region" aria-label={t("edits.bar")}>
-      <div className="edit-bar-head">
+      <div className="edit-bar-head" aria-live="polite">
         <b>{staged.length > 0 ? t("edits.waiting", { count: staged.length }) : t("edits.mode_on")}</b>
         {staged.length === 0 && <Text span size="sm" c="dimmed">{saved !== null ? t("edits.saved", { count: saved }) : t("edits.how")}</Text>}
       </div>
@@ -111,7 +122,7 @@ function EditBar({ staged, setStaged, editing, setEditing, unstage }: {
           {staged.map((e) => (
             <li key={e.key} data-error={e.error ? "" : undefined}>
               <span className="edit-bar-label">{e.label}</span>
-              <span className="gp-num edit-bar-change" dir="auto"><s>{e.before}</s> ← <b>{e.after}</b></span>
+              <span className="gp-num edit-bar-change" dir={i18n.dir()}><s><bdi>{e.before}</bdi></s> <span aria-hidden>{arrow}</span> <b><bdi>{e.after}</bdi></b></span>
               {e.error && <small className="edit-bar-error">{e.error}</small>}
               <CloseButton size="sm" aria-label={t("edits.remove", { label: e.label })} onClick={() => unstage(e.key)} disabled={busy} />
             </li>
@@ -119,10 +130,13 @@ function EditBar({ staged, setStaged, editing, setEditing, unstage }: {
         </ul>
       )}
       <Group gap="xs" justify="flex-end" wrap="nowrap">
-        {staged.length > 0 && <Button size="compact-sm" variant="subtle" color="gray" disabled={busy} onClick={() => setStaged(() => [])}>{t("edits.discard")}</Button>}
+        {staged.length > 0 && <Button size="compact-sm" variant="subtle" color="gray" disabled={busy} onClick={() => setDiscarding(true)}>{t("edits.discard")}</Button>}
         {staged.length === 0 && <Button size="compact-sm" variant="default" onClick={() => { setSaved(null); setEditing(false); }}>{t("edits.done")}</Button>}
         {staged.length > 0 && <Button size="compact-sm" loading={busy} onClick={() => void saveAll()}>{t("edits.save_all", { count: staged.length })}</Button>}
       </Group>
+      <ConfirmModal opened={discarding} onClose={() => setDiscarding(false)} title={t("edits.discard_title")}
+        body={t("edits.discard_body")} confirmLabel={t("edits.discard_yes")}
+        onConfirm={() => { setStaged(() => []); setDiscarding(false); }} />
     </aside>
   );
 }
@@ -168,8 +182,8 @@ export function Editable({ id, label, value, before, children, suffix, check, sa
         <TextInput size="xs" aria-label={label} value={draft} dir="ltr" inputMode="decimal" w={width} autoFocus
           rightSection={suffix ? <Text size="xs" c="dimmed">{suffix}</Text> : undefined} rightSectionWidth={suffix ? 48 : undefined}
           error={draft && !good(draft) ? t("edits.bad") : undefined} onChange={(e) => setDraft(e.currentTarget.value)} />
-        <Button size="compact-xs" type="submit" disabled={!good(draft)}>{t("edits.add")}</Button>
-        {pending && <Button size="compact-xs" variant="subtle" color="gray" onClick={() => { unstage(id); setOpen(false); }}>{t("edits.undo_one")}</Button>}
+        <Button size="compact-sm" type="submit" disabled={!good(draft)}>{t("edits.add")}</Button>
+        {pending && <Button size="compact-sm" variant="subtle" color="gray" onClick={() => { unstage(id); setOpen(false); }}>{t("edits.undo_one")}</Button>}
         <CloseButton size="sm" aria-label={t("common.cancel")} onClick={() => setOpen(false)} />
         {pending?.error && <Alert color="bad" variant="light" p={6} w="100%">{pending.error}</Alert>}
       </form>

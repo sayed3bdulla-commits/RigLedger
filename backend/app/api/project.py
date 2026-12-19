@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from threading import Lock
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -17,8 +16,6 @@ from app.api.deps import AuditCtx, Principal, require
 from app.core.security import Permission
 from app.core.timeutil import utcnow
 from app.db.session import DbSession
-from app.integrations import prices
-from app.integrations.base import IntegrationError, make_client
 from app.models import (
     AppSetting,
     DailyDevicePnl,
@@ -31,17 +28,18 @@ from app.models import (
     WalletSale,
 )
 from app.models.common import RevenueNature, RevenueSource, RevenueStream
+from app.schemas.types import LocalOrUsd
 from app.services import (
     accounting,
     audit,
     distribution,
+    local_currency,
     machines,
     project,
     sync,
     wallet_sales,
     wallet_shares,
 )
-from app.services import devices as device_service
 from app.services import electricity as electricity_service
 from app.services import settings as cfg_service
 from app.services.ownership import OwnershipError
@@ -52,8 +50,6 @@ Editor = Annotated[Principal, Depends(require(Permission.EDIT_OPERATIONS))]
 Manager = Annotated[Principal, Depends(require(Permission.MANAGE_PARTNERS))]
 Money = Annotated[Decimal, Field(ge=0, max_digits=20, decimal_places=8)]
 HISTORY_POINTS = 96
-MARKET_EVERY = timedelta(seconds=60)
-MARKET_COINS = ("CLORE", "PRL")
 COPIED_RATE_FIELDS = (
     "rental_price",
     "rental_price_currency",
@@ -212,40 +208,6 @@ def move_device(
     return _json(project.overview(db, row.kind))
 
 
-class MiningEstimateIn(BaseModel):
-    usd_per_day: Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=8)] | None
-
-
-@router.put("/devices/{device_id}/mining-estimate")
-def set_mining_estimate(
-    device_id: int, body: MiningEstimateIn, _: Editor, db: DbSession, ctx: AuditCtx
-) -> dict[str, str]:
-    """What the owner expects this machine to mine per day, for the comparison while no pool data
-    is connected. Stored on the rate version in force, as a new version from today."""
-    device = db.get(Device, device_id)
-    if device is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="device_not_found")
-    today = accounting.business_today(db)
-    per_hour = body.usd_per_day / 24 if body.usd_per_day is not None else None
-    current = cfg_service.device_rate_on(db, device_id, today)
-    if current is not None and current.effective_from == today:
-        current.mining_estimate_usd_per_hour = per_hour
-    else:
-        kept = {k: getattr(current, k) for k in COPIED_RATE_FIELDS} if current else {}
-        device_service.add_rate(
-            db, ctx, device, effective_from=today, **kept, mining_estimate_usd_per_hour=per_hour
-        )
-    db.commit()
-    return {"status": "ok"}
-
-
-def latest_rate(db, currency: str) -> tuple[Decimal | None, datetime | None]:  # noqa: ANN001
-    if currency == "USD":
-        return Decimal(1), None
-    fx = cfg_service.fx_rate_at(db, currency, "USD", utcnow())
-    return (fx.rate, fx.as_of) if fx else (None, None)
-
-
 @router.get("/wallets")
 def wallets(_: Viewer, db: DbSession, kind: Literal["gpu", "asic"] | None = None
             ) -> dict[str, Any]:
@@ -259,7 +221,7 @@ def wallets(_: Viewer, db: DbSession, kind: Literal["gpu", "asic"] | None = None
     rows, total = [], Decimal(0)
     balances = sync._wallet_balances(snap.payload) if snap else {}  # noqa: SLF001
     for code, balance in balances.items():
-        rate, as_of = latest_rate(db, code)
+        rate, as_of = cfg_service.latest_usd_rate(db, code)
         usd = balance * rate if rate is not None else None
         total += usd or 0
         rows.append(
@@ -299,42 +261,12 @@ def wallets(_: Viewer, db: DbSession, kind: Literal["gpu", "asic"] | None = None
     )
 
 
-SaleCurrency = Literal["USD", "BHD"]
+SaleCurrency = LocalOrUsd
 SaleAmount = Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=3)]
-
-
-class SaleIn(BaseModel):
-    amount: SaleAmount
-    currency: SaleCurrency
-    # What the owner was shown as having left the wallet, so a new reading can't change it unseen.
-    expected: dict[str, Decimal] = Field(min_length=1, max_length=20)
 
 
 def _sale_refused(exc: wallet_sales.SaleError) -> HTTPException:
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
-
-
-@router.get("/wallets/sale-preview")
-def preview_sale(
-    _: Manager, db: DbSession, amount: SaleAmount, currency: SaleCurrency = "USD"
-) -> dict[str, Any]:
-    """What entering this amount would give each partner. Stores nothing."""
-    try:
-        return _json(wallet_sales.preview(db, amount, currency))
-    except wallet_sales.SaleError as exc:
-        raise _sale_refused(exc) from exc
-
-
-@router.post("/wallets/sales", status_code=status.HTTP_201_CREATED)
-def record_sale(body: SaleIn, _: Manager, db: DbSession, ctx: AuditCtx) -> dict[str, Any]:
-    """What the owner got for everything that left the Clore wallet since the last entry."""
-    try:
-        sale = wallet_sales.record(db, ctx, body.amount, body.currency, body.expected)
-    except wallet_sales.SaleError as exc:
-        db.rollback()
-        raise _sale_refused(exc) from exc
-    db.commit()
-    return {"id": sale.id}
 
 
 class SaleAmountIn(BaseModel):
@@ -399,27 +331,6 @@ def undo_sale(
     except wallet_sales.SaleError as exc:
         db.rollback()
         raise _sale_refused(exc) from exc
-    db.commit()
-    return {"status": "ok"}
-
-
-class ExcludeIn(BaseModel):
-    excluded: bool
-
-
-@router.post("/revenue/{record_id}/exclude")
-def exclude_credit(
-    record_id: int, body: ExcludeIn, _: Editor, db: DbSession, ctx: AuditCtx
-) -> dict[str, str]:
-    """For a wallet increase that wasn't rental income, such as your own deposit."""
-    rec = db.get(RevenueRecord, record_id)
-    if rec is None or rec.source is not RevenueSource.PLATFORM_REPORTED:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="record_not_found")
-    audit.record(db, ctx, "update", "revenue_record", rec.id, None, {"excluded": body.excluded})
-    rec.superseded_by_id = rec.id if body.excluded else None
-    db.flush()
-    day = accounting.business_day(db, rec.period_end)
-    distribution.recompute_range(db, ctx, rec.period_start.date() - timedelta(days=1), day)
     db.commit()
     return {"status": "ok"}
 
@@ -656,7 +567,7 @@ def electricity_summary(db, kind: str, first: date | None = None) -> dict[str, A
     per_month = None
     if now_w is not None and tariff is not None:
         per_month = now_w / 1000 * 24 * 30 * tariff.usd_per_kwh
-    bhd = latest_rate(db, "BHD")[0]
+    local = local_currency.usd_per_unit(db)
     return (
         {
             "month": first.isoformat()[:7],
@@ -667,7 +578,7 @@ def electricity_summary(db, kind: str, first: date | None = None) -> dict[str, A
             **_use_history(db, devices, by_device, today),
             "projected_month_kwh": now_w / 1000 * 24 * 30 if now_w is not None else None,
             "tariff_usd_per_kwh": tariff.usd_per_kwh if tariff else None,
-            "bhd_usd": bhd,
+            "local_usd": local,
             "now_w": now_w,
             "projected_month_usd": per_month,
             "overhead_w": overhead,
@@ -699,42 +610,6 @@ def set_overhead(
     distribution.refresh_from(db, ctx, now.date(), 0)
     db.commit()
     return {"status": "ok"}
-
-
-_market: dict[str, Any] = {"coins": {}}
-_market_lock = Lock()
-
-
-def market_prices(now: datetime, transport: Any = None) -> dict[str, Any]:
-    """One request to the source per minute however many people are looking. If the source is
-    down, the last figures are returned, marked stale, rather than nothing or a guess."""
-    with _market_lock:
-        fetched = _market.get("fetched_at")
-        if fetched and now - fetched < MARKET_EVERY:
-            return _market
-        _market["fetched_at"] = now
-        try:
-            with make_client(transport) as http:
-                answered = prices.live(http, list(MARKET_COINS))
-        except (IntegrationError, ArithmeticError, TypeError, ValueError, OSError):
-            answered = {}
-        for code in MARKET_COINS:
-            if code in answered:
-                _market["coins"][code] = {**answered[code], "stale": False}
-            elif code in _market["coins"]:
-                _market["coins"][code]["stale"] = True
-        return _market
-
-
-@router.get("/market")
-def market(_: Viewer) -> dict[str, Any]:
-    coins = market_prices(utcnow())["coins"]
-    return _json(
-        {
-            "coins": [{"code": code, **coins[code]} for code in MARKET_COINS if code in coins],
-            "source": prices.SOURCE,
-        }
-    )
 
 
 @router.get("/fx/latest")

@@ -24,12 +24,12 @@ describe("seriesColor", () => {
     expect(seriesColor(7, "light")).toBe("#e34948");
     expect(seriesColor(0, "dark")).toBe("#3987e5");
     expect(seriesColor(8, "dark")).toBe("#6b7389");
-    expect(seriesColor(12, "light")).toBe("#9aa1b1");
+    expect(seriesColor(12, "light")).toBe("#848b9e");
   });
 });
 
 describe("partnerColor", () => {
-  const OTHER = ["#9aa1b1", "#6b7389"];
+  const OTHER = ["#848b9e", "#6b7389"];
   it.each([1, 2, 7, 8, 9, 60])("gives %i partners a colour each, none of them the grey of «the rest»", (count) => {
     for (const scheme of ["light", "dark"] as const) {
       const colours = Array.from({ length: count }, (_, i) => partnerColor(i, scheme));
@@ -43,7 +43,7 @@ describe("partnerColor", () => {
     expect(partnerColor(8, "light")).toMatch(/^hsl\(\d+ 62% 42%\)$/);
     expect(partnerColor(8, "dark")).toMatch(/^hsl\(\d+ 62% 62%\)$/);
     expect(partnerColor(23, "dark")).toBe(partnerColor(23, "dark"));
-    expect(partnerColor(-1, "light")).toBe("#9aa1b1"); // not found
+    expect(partnerColor(-1, "light")).toBe("#848b9e"); // not found
   });
 });
 

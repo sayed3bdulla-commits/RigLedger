@@ -8,7 +8,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { DECIMAL_RE, FormModal, useSave } from "../../components/FormModal";
 import { Panel } from "../../components/ui/Panel";
 import type { Language } from "../../i18n";
-import { formatDateTime, trimDecimal } from "../../lib/format";
+import { formatDateTime, normalizeAmount, trimDecimal } from "../../lib/format";
 import { useSection, type Section } from "../../section";
 import { REFRESH_MS } from "../../lib/figures";
 
@@ -56,7 +56,7 @@ export function AlertsPanel({ devices }: { devices: DeviceNow[] | undefined }) {
                 <Text size="sm">{a.message}</Text>
                 <Text size="xs" c="dimmed">{formatDateTime(a.triggered_at, lang)}</Text>
               </Stack>
-              {edit && !a.acknowledged_at && <Button size="xs" variant="default" onClick={() => ack.mutate(a.id)}>{t("monitoring.ack")}</Button>}
+              {edit && !a.acknowledged_at && <Button size="sm" variant="default" onClick={() => ack.mutate(a.id)}>{t("monitoring.ack")}</Button>}
               {a.acknowledged_at && <Badge variant="outline" color="gray">{t("monitoring.acked")}</Badge>}
             </Group>
           </Alert>
@@ -88,12 +88,20 @@ function Rules({ devices }: { devices: DeviceNow[] }) {
     <Stack gap="xs">
       <Group justify="space-between" align="flex-end">
         <Text size="sm" c="dimmed" maw={620}>{t("monitoring.rules_note")}</Text>
-        {edit && <Button variant="default" size="xs" onClick={() => setAddRule(true)}>{t("monitoring.add_rule")}</Button>}
+        {edit && <Button variant="default" size="sm" onClick={() => setAddRule(true)}>{t("monitoring.add_rule")}</Button>}
       </Group>
       {rules.data?.length === 0 && <Text size="sm">{t("monitoring.no_rules")}</Text>}
       {!!rules.data?.length && (
         <Table.ScrollContainer minWidth={480}>
           <Table className="gp-compact" aria-label={t("monitoring.rules")}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t("monitoring.kind")}</Table.Th>
+                <Table.Th>{t("machinesUi.col_machine")}</Table.Th>
+                <Table.Th>{t("monitoring.threshold")}</Table.Th>
+                <Table.Th>{t("monitoring.enabled")}</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
             <Table.Tbody>
               {rules.data.map((r) => (
                 <Table.Tr key={r.id}>
@@ -101,7 +109,7 @@ function Rules({ devices }: { devices: DeviceNow[] }) {
                   <Table.Td>{deviceName(r.device_id)}</Table.Td>
                   <Table.Td style={num} dir="ltr">{r.threshold ? trimDecimal(r.threshold) : "—"} {t(`monitoring.unit_${r.kind}`)}</Table.Td>
                   <Table.Td>
-                    <Switch checked={r.is_enabled} disabled={!edit} aria-label={t("monitoring.enabled")}
+                    <Switch checked={r.is_enabled} disabled={!edit} aria-label={`${t("monitoring.enabled")}: ${t(`monitoring.kind_${r.kind}`)} · ${deviceName(r.device_id)}`}
                       onChange={(e) => toggle.mutate({ id: r.id, on: e.currentTarget.checked })} />
                   </Table.Td>
                 </Table.Tr>
@@ -123,12 +131,12 @@ function RuleForm({ opened, onClose, devices }: { opened: boolean; onClose: () =
   const s = useSave(() => intApi.addRule({
     kind: f.kind, severity: f.severity,
     ...(f.device ? { device_id: Number(f.device) } : {}),
-    ...(f.threshold ? { threshold: f.threshold } : {}),
+    ...(f.threshold ? { threshold: normalizeAmount(f.threshold) } : {}),
   }), "int", () => { setF({ ...f, threshold: "" }); onClose(); });
-  const bad = f.threshold !== "" && !DECIMAL_RE.test(f.threshold);
+  const bad = f.threshold !== "" && !DECIMAL_RE.test(normalizeAmount(f.threshold));
   const needs = f.kind === "temperature_high" && !f.threshold;
   return (
-    <FormModal title={t("monitoring.add_rule")} opened={opened} onClose={onClose} error={s.error} busy={s.busy}
+    <FormModal title={t("monitoring.add_rule")} opened={opened} onClose={onClose} error={s.error} busy={s.busy} submitLabel={t("machinesUi.add_rule_submit")}
       onSubmit={() => (needs ? s.setError(t("common.required")) : bad ? s.setError(t("common.invalid_amount")) : s.save())}>
       <Select label={t("monitoring.kind")} value={f.kind} allowDeselect={false} onChange={(v) => setF({ ...f, kind: v ?? f.kind })}
         data={KINDS.map((k) => ({ value: k, label: t(`monitoring.kind_${k}`) }))} />

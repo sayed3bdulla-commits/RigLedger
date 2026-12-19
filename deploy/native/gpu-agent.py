@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
 """Reads GPU sensors with nvidia-smi and posts them to the panel. Read-only on the hardware: it
-never changes fan, power or clock settings (GPU.md §12). Uses only the standard library.
+never changes fan, power or clock settings: the panel only reads the hardware it watches. Uses only
+the standard library.
 
-Config (environment), all optional on the machine that runs the panel: PANEL_URL, PANEL_HOST
-(else the first ALLOWED_HOSTS), AGENT_TOKEN (else the file the hourly sync leaves).
+Config (environment) on the machine that runs the panel: PANEL_URL (default the local nginx),
+PANEL_HOST (else the first ALLOWED_HOSTS) and AGENT_TOKEN (else /var/lib/gpu-platform/agent.token,
+if one was put there by hand). The panel's "Add machine" command, run on that machine, writes
+PANEL_URL, PANEL_HOST and AGENT_TOKEN to /etc/gpu-platform/agent.env, which its unit loads.
 
 On a machine added with the panel's install command (https://<panel>/agent/install.sh <code>)
 the service sets AGENT_ENV_FILE=/etc/gpu-platform/agent.env, which install.sh wrote from the
 panel's answer: PANEL_URL, AGENT_TOKEN, AGENT_OS (linux or hiveos) and MINER_KIND=none, so the
 agent only finds the cards and sends their readings; it starts and stops nothing.
-A machine set up by an older install may also have MINER_KIND (srbminer or kryptex), MINER_START,
-MINER_PROCESS and MINER_USER there (a new code keeps them). Then the agent stops and starts that
-miner itself as the panel asks. The command it runs is only ever MINER_START from that file, never
-anything in a reply. On Linux it controls only the miner it started itself, in the transient unit
-gpu-panel-miner, deciding each minute from what really runs; it never ends a process by name, and
-a miner started by hand (a process named exactly MINER_PROCESS) is left alone.
+Legacy: a machine set up by an older install may also have MINER_KIND (srbminer or kryptex),
+MINER_START, MINER_PROCESS and MINER_USER there (a new code keeps them). Then the agent stops and
+starts that miner itself as the panel asks. The command it runs is only ever MINER_START from that
+file, never anything in a reply. On Linux it controls only the miner it started itself, in the
+transient unit gpu-panel-miner, deciding each minute from what really runs; it never ends a
+process by name, and a miner started by hand (a process named exactly MINER_PROCESS) is left alone.
 Without AGENT_OS and MINER_KIND (the machine that runs the panel) the choice goes to mining.wanted
-for gpu-miner-control.sh, as before.
+for gpu-miner-control.sh (legacy too: the panel no longer offers a mining switch, so the reply
+keeps asking for mining).
 """
 
 import csv

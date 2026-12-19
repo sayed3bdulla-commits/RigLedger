@@ -11,10 +11,11 @@ import { partnerCardApi, type PartnerCardData, type PriceCurrency, type PriceMod
 import { AMOUNT_RE } from "../api/partners";
 import { useAuth } from "../auth/AuthProvider";
 import type { Language } from "../i18n";
-import { errorMessage, formatDay, formatMoney, formatPrice, isLoss, kwhUnit, listText, locale, ltr, monthName, trimDecimal } from "../lib/format";
+import { errorMessage, formatDay, formatMoney, formatPrice, isLoss, kwhUnit, listText, locale, ltr, monthName, normalizeAmount, trimDecimal } from "../lib/format";
 import { Segment, type Row as ChartRow } from "./ui/BarSegment";
 import { useEdits } from "../edits/EditSession";
-import { addDecimals, formatNumber, REFRESH_MS } from "../lib/figures";
+import { addDecimals, AXIS_TICK, formatNumber, n, percentText, REFRESH_MS } from "../lib/figures";
+import { isLocalCode, localDecimals, localIsUsd, usdPerLocal } from "../lib/panel";
 import { useSection, type Section } from "../section";
 import { BillGapPart, hasBillGap } from "./BillGapPart";
 import { EstimatePart, hasEstimate } from "./EstimateTag";
@@ -25,17 +26,16 @@ import { Panel } from "./ui/Panel";
 import { Ring, type RingSlice } from "./ui/Ring";
 import { ErrorAlert } from "./ui/ErrorAlert";
 
-const n = (v: string | null | undefined) => Number(v ?? 0);
 const shows = (v: string) => Math.abs(n(v)) >= 0.005;
 /** An exact stored price with all its decimals, at least `min` (trailing zeros dropped, up to 8). */
 const priceDigits = (v: string, min: number) => Math.max(min, (trimDecimal(v).split(".")[1] ?? "").length);
-const percentText = (v: string) => `${Number(v).toFixed(Number(v) % 1 === 0 ? 0 : 1)}%`;
+/** A price's currency as the form's choices name it ("BHD" was the local currency's token before round 6). */
+const asChoice = (c: string): PriceCurrency => (isLocalCode(c) && !localIsUsd() ? "LOCAL" : "USD");
 const RING = 150;
 /** The scope chip for all their projects (a project chip's value is its id). */
 const ALL = "all";
 const PROFIT = "var(--gp-brand)";
 const LOSS = "var(--gp-bad)";
-const axisTick = { fontSize: 11, fill: "var(--gp-muted)" };
 
 interface CardContext {
   open: (id: number, name?: string) => void;
@@ -208,8 +208,8 @@ function DailyPart({ data }: { data: PartnerCardData }) {
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} stackOffset="sign" barCategoryGap="20%" margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--gp-grid)" />
-            <XAxis dataKey="label" tick={axisTick} tickLine={false} axisLine={false} minTickGap={16} />
-            <YAxis tick={axisTick} tickLine={false} axisLine={false} width={52}
+            <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} minTickGap={16} />
+            <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={52}
               tickFormatter={(v: number) => formatMoney(String(v), lang, Number.isInteger(v) ? 0 : 2)} />
             <ReferenceLine y={0} stroke="var(--gp-muted)" />
             <Tooltip content={renderTooltip} cursor={{ fill: "var(--gp-grid)", fillOpacity: 0.6 }} isAnimationActive={false} />
@@ -257,13 +257,14 @@ function ProjectsPart({ data }: { data: PartnerCardData }) {
   );
 }
 
-/** A price per kWh exactly as it was set: dinars with at least 3 decimals, dollars with at least 2,
+/** A price per kWh exactly as it was set: the local currency with at least its own places (3 for dinars),
+ *  dollars with at least 2,
  *  and every stored decimal beyond that (trailing zeros dropped), so the figure shown is the figure set. */
 function usePriceText() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language as Language;
-  return (amount: string, currency: PriceCurrency) => (currency === "BHD"
-    ? t("electricity.page.bhd_value", { value: ltr(formatNumber(amount, lang, priceDigits(amount, 3))) })
+  return (amount: string, currency: PriceCurrency) => (isLocalCode(currency) && !localIsUsd()
+    ? t("electricity.rings.local", { value: ltr(formatNumber(amount, lang, priceDigits(amount, localDecimals()))) })
     : formatMoney(amount, lang, priceDigits(amount, 2)));
 }
 
@@ -298,7 +299,7 @@ function ElectricityPart({ data, section }: { data: PartnerCardData; section: Se
             <>
               <span>{t(several ? "pcard.applies_all" : "pcard.own_price")}</span>
               <b className="gp-num">{priceText(price.amount, price.currency)}/{kwhUnit(lang)}</b>
-              {price.currency === "BHD" && price.usd_per_kwh && <span className="gp-num">({formatPrice(price.usd_per_kwh, lang)}/{kwhUnit(lang)})</span>}
+              {isLocalCode(price.currency) && !localIsUsd() && price.usd_per_kwh && <span className="gp-num">({formatPrice(price.usd_per_kwh, lang)}/{kwhUnit(lang)})</span>}
               <span className="gp-hint">{t("pcard.since", { day: formatDay(price.since, lang) })}</span>
             </>
           ) : (
@@ -347,7 +348,7 @@ function ElectricityPart({ data, section }: { data: PartnerCardData; section: Se
   );
 }
 
-/** From today, for all their projects or the one chosen: an amount in dinars or dollars, or the panel's
+/** From today, for all their projects or the one chosen: an amount in the local currency or dollars, or the panel's
  *  tariff (all of them, or the chosen project alone), or (a project) their price for all projects. The server asks for the action
  *  password through the gate, like every other money change. */
 function PriceForm({ data, section, onDone }: { data: PartnerCardData; section: Section; onDone: () => void }) {
@@ -356,7 +357,9 @@ function PriceForm({ data, section, onDone }: { data: PartnerCardData; section: 
   const qc = useQueryClient();
   // In edit mode the new price joins the list of changes, saved with the others under one password.
   const edits = useEdits();
-  const { price: allPrice, projects, bhd_usd: rate } = data.electricity;
+  const { price: allPrice, projects } = data.electricity;
+  const usdOnly = localIsUsd();
+  const rate = usdOnly ? null : usdPerLocal(data.electricity.local_usd);
   const [scope, setScope] = useState(ALL);
   const chosen = scope === ALL ? null : projects.find((p) => String(p.id) === scope) ?? null;
   // The price the scope has set itself: the form starts from its currency and can go back from it.
@@ -365,7 +368,7 @@ function PriceForm({ data, section, onDone }: { data: PartnerCardData; section: 
     const p = projects.find((x) => String(x.id) === value);
     return p?.applies === "own" ? p.price : null;
   };
-  const [currency, setCurrency] = useState<PriceCurrency>(allPrice?.currency ?? (rate ? "BHD" : "USD"));
+  const [currency, setCurrency] = useState<PriceCurrency>(allPrice ? asChoice(allPrice.currency) : rate ? "LOCAL" : "USD");
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -374,7 +377,7 @@ function PriceForm({ data, section, onDone }: { data: PartnerCardData; section: 
   const choose = (value: string) => {
     setScope(value);
     const own = ownOf(value);
-    if (own) setCurrency(own.currency);
+    if (own) setCurrency(asChoice(own.currency));
   };
   const someOwn = projects.some((p) => p.applies === "own");
   // All of them go back to the grid when anything of theirs is priced.
@@ -399,7 +402,7 @@ function PriceForm({ data, section, onDone }: { data: PartnerCardData; section: 
     onError: (e) => setError(errorMessage(t, e)),
   });
   const bad = amount !== "" && !AMOUNT_RE.test(amount);
-  const usd = currency === "BHD" && rate && amount && !bad ? String(Number(amount) * Number(rate)) : null;
+  const usd = currency === "LOCAL" && rate && amount && !bad ? String(Number(amount) * rate) : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!amount) return setError(t("errors.required"));
@@ -420,7 +423,7 @@ function PriceForm({ data, section, onDone }: { data: PartnerCardData; section: 
     }
     save.mutate({ amount });
   };
-  const priceLabel = (v: string, c: PriceCurrency) => (c === "BHD" ? t("electricity.rings.bhd", { value: v }) : `${v}`);
+  const priceLabel = (v: string, c: PriceCurrency) => (isLocalCode(c) && !usdOnly ? t("electricity.rings.local", { value: v }) : `${v}`);
   const pending = (mode: PriceMode | "grid_all") => save.isPending && (save.variables?.mode ?? (save.variables?.amount === null ? "grid_all" : "price")) === mode;
   const send = (change: { amount: null; mode?: PriceMode }) => { setError(null); save.mutate(change); };
   return (
@@ -437,9 +440,9 @@ function PriceForm({ data, section, onDone }: { data: PartnerCardData; section: 
         )}
         <Group align="flex-end" gap="sm" wrap="wrap">
           <TextInput ref={input} label={t("pcard.amount")} value={amount} dir="ltr" inputMode="decimal" w={160}
-            error={bad ? t("partners.invalid_amount") : undefined} onChange={(e) => setAmount(e.currentTarget.value.trim())} />
-          <SegmentedControl aria-label={t("pcard.currency")} value={currency} onChange={(v) => setCurrency(v as PriceCurrency)}
-            data={[{ value: "BHD", label: t("pcard.bhd"), disabled: !rate }, { value: "USD", label: "$" }]} />
+            error={bad ? t("partners.invalid_amount") : undefined} onChange={(e) => setAmount(normalizeAmount(e.currentTarget.value))} />
+          {!usdOnly && <SegmentedControl aria-label={t("pcard.currency")} value={currency} onChange={(v) => setCurrency(v as PriceCurrency)}
+            data={[{ value: "LOCAL", label: t("pcard.local"), disabled: !rate }, { value: "USD", label: "$" }]} />}
         </Group>
         {usd && <Text size="xs" c="dimmed"><span className="gp-num">{formatPrice(usd, lang)}</span>/{kwhUnit(lang)}</Text>}
         <p className="gp-hint pcard-flat">{t("pcard.from_today")}</p>

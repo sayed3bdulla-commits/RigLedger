@@ -1,0 +1,14 @@
+# What backend/Dockerfile may see of the repository (its build context is the root). An allow-list:
+# secrets (.env, deploy/native/*.list), node_modules and the rest never reach the builder.
+*
+!backend/app
+!backend/migrations
+!backend/alembic.ini
+!backend/pyproject.toml
+!backend/requirements.lock
+!deploy/agent/install.sh
+!deploy/agent/install.ps1
+!deploy/native/gpu-agent.py
+!scripts/windows/gpu-agent.ps1
+**/__pycache__
+**/*.pyc

@@ -39,7 +39,7 @@ from typing import Any
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
-from app.core.money import ZERO
+from app.core.money import ZERO, cents
 from app.core.timeutil import accounting_day_bounds, accounting_day_of
 from app.models import DailyDevicePnl, Partner, PartnerAllocation, PlatformSnapshot, User
 from app.models.common import DistributionNature
@@ -191,7 +191,7 @@ def _recent_per_day(db: Session, device_ids: set[int], today: date) -> dict[int,
             DailyDevicePnl.day < today)):
         days[row.device_id].append(
             row.rental_value + row.mining_value + row.mining_revenue_unconfirmed)
-    return {d: (sum(v, ZERO) / len(v)).quantize(CENT) for d, v in days.items()}
+    return {d: cents(sum(v, ZERO) / len(v)) for d, v in days.items()}
 
 
 def pace_electricity(db: Session, kind: str, view: dict[str, Any],
@@ -324,13 +324,14 @@ def overview(db: Session, kind: str, user: User | None, now: datetime) -> dict[s
     pid = partner.id if partner else None
 
     month = project.partners_statement(db, kind, today.replace(day=1), today)
-    if dues.month_key(today) >= dues.FIRST_DUE_MONTH:
+    first_month = dues.first_due_month(db)
+    if dues.month_key(today) >= first_month:
         # The partners page's month view (api/partners.py): its net is in the dues' cents.
         dues.month_view(db, kind, dues.month_key(today), month)
     first, last = reports.resolve_period(db, "all", None, None)
     ever = project.partners_statement(db, kind, first, last)
     side = {p.id for p in project.book_projects(db, kind)}
-    running = dues.running_month(today)
+    running = dues.running_month(today, first_month)
     month_parts = {p["id"]: p["net"] for p in month["partners"]}
     for (who, project_id, key), value in coin_value.price_changes(db, by_month=True).items():
         if project_id in side and key == running:

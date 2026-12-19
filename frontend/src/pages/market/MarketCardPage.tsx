@@ -9,7 +9,7 @@ import { economics, marketApi, PLATFORMS, type CardDetail, type PlatformKey, typ
 import { useAuth } from "../../auth/AuthProvider";
 import { DECIMAL_RE } from "../../components/FormModal";
 import type { Language } from "../../i18n";
-import { errorMessage, formatDateTime, formatMoney, kwhUnit, ltr } from "../../lib/format";
+import { errorMessage, formatDateTime, formatMoney, kwhUnit, ltr, normalizeAmount } from "../../lib/format";
 import { NAMES } from "./RentalPrices";
 import { RentalSummary } from "./RentalSummary";
 import { hourPrice, smallSample } from "./shared";
@@ -219,9 +219,10 @@ function BuyPrice({ c }: { c: CardDetail }) {
   const qc = useQueryClient();
   const [value, setValue] = useState(c.buy_basis === "owner" && c.buy_usd ? c.buy_usd : "");
   const done = () => { void qc.invalidateQueries({ queryKey: ["gpu-market"] }); };
-  const save = useMutation({ mutationFn: () => marketApi.setPrice(c.key, value), onSuccess: done });
+  const plain = normalizeAmount(value); // Arabic digits, «٫» or a lone comma read as the plain number
+  const save = useMutation({ mutationFn: () => marketApi.setPrice(c.key, plain), onSuccess: done });
   const reset = useMutation({ mutationFn: () => marketApi.resetPrice(c.key), onSuccess: () => { setValue(""); done(); } });
-  const valid = DECIMAL_RE.test(value) && Number(value) > 0;
+  const valid = DECIMAL_RE.test(plain) && Number(plain) > 0;
   const u = c.used;
   const span = u && u.low !== null && u.high !== null && u.high > u.low ? u : null;
   // The range bar: the middle of sales against a scale running 10% past both ends.

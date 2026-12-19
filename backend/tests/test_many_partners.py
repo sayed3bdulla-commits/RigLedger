@@ -8,7 +8,6 @@ from decimal import Decimal as D
 import pytest
 from sqlalchemy import select
 
-from app.core.config import Settings
 from app.models import PartnerAllocation
 from app.models.common import Role
 from app.services import dues, invoice, invoice_pdf, project
@@ -78,19 +77,17 @@ class TestSevenPartners:
 
 
 class TestLocalCurrency:
-    def test_bhd_by_default(self, monkeypatch):
-        monkeypatch.setattr("app.core.config.get_settings", lambda: Settings())
+    def test_bhd_by_default(self):
         ar, en = invoice_pdf._texts("ar"), invoice_pdf._texts("en")  # noqa: SLF001
-        assert en["tariff_v"] == "{v} BHD per KWH" and en["fils"] == "({f} fils)"
-        assert ar["bhd"] == "د.ب" and "الدينار البحريني" in ar["n3"]
+        assert en["tariff_v"] == "{v} BHD per kWh" and en["minor"] == "({f} fils)"
+        assert ar["cur"] == "د.ب" and "الدينار البحريني" in ar["n3"]
 
-    def test_another_install_names_its_own(self, monkeypatch):
-        mine = Settings(local_currency="SAR", local_currency_label_ar="ر.س",
-                        local_currency_name_en="Saudi riyals",
-                        local_currency_name_ar="الريال السعودي",
-                        local_currency_subunit_en="", local_currency_subunit_ar="")
-        monkeypatch.setattr("app.core.config.get_settings", lambda: mine)
-        ar, en = invoice_pdf._texts("ar"), invoice_pdf._texts("en")  # noqa: SLF001
+    def test_another_install_names_its_own(self):
+        mine = invoice_pdf.currency_of(None, {
+            "code": "SAR", "name_en": "Saudi riyals", "name_ar": "الريال السعودي",
+            "symbol_en": "SR", "symbol_ar": "ر.س", "decimals": 2, "subunit_en": None,
+            "subunit_ar": None})
+        ar, en = invoice_pdf._texts("ar", mine), invoice_pdf._texts("en", mine)  # noqa: SLF001
         assert en["rate_v"] == "1 SAR = {v} USD" and "Saudi riyals" in en["n3"]
-        assert ar["bhd"] == "ر.س" and "BHD" not in "".join(en.values())
-        assert en["fils"] == ar["fils"] == ""
+        assert ar["cur"] == "ر.س" and "BHD" not in "".join(en.values())
+        assert en["minor"] == ar["minor"] == ""

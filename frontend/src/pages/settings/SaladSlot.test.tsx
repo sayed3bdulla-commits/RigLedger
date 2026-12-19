@@ -65,8 +65,15 @@ describe("Salad settings card", () => {
     const rows = within(within(card).getByRole("table", { name: "سجل الإدخالات" })).getAllByRole("row").slice(1);
     expect(plain(rows[0])).toMatch(/كل الحساب\$14\.75\$2\.25Owner/);
     expect(plain(rows[1])).toMatch(/\$12\.50نقطة البداية/);
-    expect(plain(rows[2])).toMatch(/\$99\.00ملغى: رقم خطأ/);
+    expect(plain(rows[2])).toMatch(/\$99\.00مُبطَل: رقم خطأ/);
     expect(within(rows[2]).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("words a void the server made (an undo) instead of showing its code", async () => {
+    const undone = { ...DATA, entries: [DATA.entries[0], DATA.entries[1], { ...DATA.entries[2], void_reason: "undone" }] };
+    const { card } = await open({ "GET /api/salad": ok(undone) });
+    const rows = within(within(card).getByRole("table", { name: "سجل الإدخالات" })).getAllByRole("row").slice(1);
+    expect(plain(rows[2])).toMatch(/مُبطَل: تراجع عن آخر عملية/);
   });
 
   it("adds a machine from a day, offering only graphics machines not on Salad", async () => {
@@ -92,8 +99,8 @@ describe("Salad settings card", () => {
     await userEvent.click(within(card).getByRole("button", { name: "إيقاف Rig 3060 على Salad" }));
     const form = await screen.findByRole("form", { name: "إيقاف Rig 3060 على Salad" });
     fireEvent.change(within(form).getByLabelText("حتى يوم"), { target: { value: "2026-12-11" } });
-    await save(form);
-    expect(await within(form).findByText("له إدخال بعد هذا اليوم. ألغه أولًا.")).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole("button", { name: "إيقاف على Salad" })); // the button says what it does
+    expect(await within(form).findByText("له إدخال بعد هذا اليوم. أبطِله أولًا.")).toBeInTheDocument();
     expect(sent(calls, "/api/salad/machines/2/end")).toEqual([{ to_day: "2026-12-11" }]);
   });
 
@@ -166,7 +173,7 @@ describe("Salad settings card", () => {
   });
 
   it.each([
-    ["machine_has_entries", "له إدخالات وضعت عليه مبلغًا. ألغها أولًا."],
+    ["machine_has_entries", "له إدخالات وضعت عليه مبلغًا. أبطِلها أولًا."],
     ["some_new_code", "رفض الخادم الطلب: some_new_code"],
     ["entries already put money on it", "رفض الخادم الطلب: entries already put money on it"],
   ])("says why a machine can't be removed (%s)", async (detail, text) => {
@@ -189,7 +196,7 @@ describe("Salad settings card", () => {
 
   it("shows a refusal beside its field, and clears it when the figure changes", async () => {
     const { calls, card } = await open({ "POST /api/salad/entries": ok({ detail: "lower_than_previous" }, 422) });
-    const form = await enter(card, "12,5");
+    const form = await enter(card, "12,5,0");
     await save(form);
     expect(within(form).getByText(/أدخل مبلغًا غير سالب/)).toBeInTheDocument();
     expect(sent(calls, "/api/salad/entries")).toEqual([]);
@@ -223,15 +230,17 @@ describe("Salad settings card", () => {
   it("voids an entry with a reason", async () => {
     const { calls, card } = await open({ "POST /api/salad/entries/2/void": ok(entry({ id: 2, voided_at: ago(0), void_reason: "خطأ", earned_usd: null })) });
     const row = within(card).getByText("$2.25", { exact: false }).closest("tr")!;
-    await userEvent.click(within(row).getByRole("button", { name: /إلغاء إدخال/ }));
-    const form = await screen.findByRole("form", { name: /إلغاء إدخال/ });
-    await save(form);
+    await userEvent.click(within(row).getByRole("button", { name: /إبطال إدخال/ }));
+    const form = await screen.findByRole("form", { name: /إبطال إدخال/ });
+    const voidIt = () => userEvent.click(within(form).getByRole("button", { name: "إبطال الإدخال" }));
+    expect(within(form).getByRole("button", { name: "تراجع" })).toBeInTheDocument(); // not "إلغاء" beside «إبطال»
+    await voidIt();
     expect(within(form).getByText("هذا الحقل مطلوب.")).toBeInTheDocument();
     expect(sent(calls, "/api/salad/entries/2/void")).toEqual([]);
     await userEvent.type(within(form).getByLabelText("السبب"), " خطأ ");
-    await save(form);
+    await voidIt();
     await waitFor(() => expect(sent(calls, "/api/salad/entries/2/void")).toEqual([{ reason: "خطأ" }]));
-    await waitFor(() => expect(screen.queryByRole("form", { name: /إلغاء إدخال/ })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("form", { name: /إبطال إدخال/ })).not.toBeInTheDocument());
   });
 
   it("gives a viewer the figures and no way to change them", async () => {

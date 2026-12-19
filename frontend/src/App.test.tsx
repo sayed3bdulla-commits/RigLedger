@@ -46,7 +46,7 @@ describe("login", () => {
     await userEvent.type(await screen.findByLabelText("اسم المستخدم"), "admin");
     await userEvent.type(screen.getByLabelText("كلمة المرور"), "x");
     await userEvent.click(screen.getByRole("button", { name: "دخول" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("بعد 10 دقيقة");
+    expect(await screen.findByRole("alert")).toHaveTextContent("بعد 10 دقائق");
   });
 
   it("signs in and returns to the page that was requested", async () => {
@@ -62,7 +62,7 @@ describe("login", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "الإعدادات" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "المستخدمون" })).toHaveAttribute("aria-selected", "true");
     const login = calls.find((c) => c.url === "/api/auth/login")!;
-    expect(JSON.parse(login.body!)).toEqual({ username: "admin", password: "Correct-Horse-42", remember: true });
+    expect(JSON.parse(login.body!)).toEqual({ username: "admin", password: "Correct-Horse-42", remember: false });
   });
 });
 
@@ -74,7 +74,7 @@ describe("app shell", () => {
   it.each(["viewer", "admin"] as const)("has four pages in two groups for a %s", async (role) => {
     mockApi(me(role));
     await renderApp("/");
-    const nav = await screen.findByRole("navigation", { name: "main" });
+    const nav = await screen.findByRole("navigation", { name: "القائمة" });
     expect(links(nav, "مساحة العمل")).toEqual(["نظرة عامة", "الأرباح والأجهزة", "السوق والطلب"]);
     expect(links(nav, "الحساب")).toEqual(["الإعدادات"]);
     expect(within(nav).getByRole("link", { name: "نظرة عامة" })).toHaveAttribute("aria-current", "page");
@@ -87,7 +87,7 @@ describe("app shell", () => {
   ])("takes the old address %s to its new page", async (from, page) => {
     mockApi(me("admin"));
     await renderApp(from);
-    const nav = await screen.findByRole("navigation", { name: "main" });
+    const nav = await screen.findByRole("navigation", { name: "القائمة" });
     await waitFor(() => expect(within(nav).getByRole("link", { name: page })).toHaveAttribute("aria-current", "page"));
   });
 
@@ -111,20 +111,21 @@ describe("app shell", () => {
       "GET /api/sync/status": () => ({ status: 200, body: { last_success_at: null, failing: 0, accounts: 0, clore_key_set: false } }),
     });
     await renderApp("/");
-    expect(await screen.findByText("لم تتم أي مزامنة بعد")).toBeInTheDocument();
+    expect(await screen.findByText("لم تُجمع البيانات بعد")).toBeInTheDocument();
   });
 
   it("says how long ago the last sync was, or how many accounts are failing", async () => {
     const at = new Date(Date.now() - 5 * 60_000 - 5_000).toISOString();
     mockApi({ ...me("viewer"), "GET /api/sync/status": () => ({ status: 200, body: { last_success_at: at, failing: 0, accounts: 3, clore_key_set: true } }) });
     await renderApp("/");
-    expect(await screen.findByText("متصل · آخر تحديث قبل 5 دقائق")).toBeInTheDocument();
+    expect(await screen.findByText("جُمعت البيانات قبل 5 دقائق")).toBeInTheDocument();
   });
 
   it("names the failing accounts instead of the time", async () => {
     mockApi({ ...me("viewer"), "GET /api/sync/status": () => ({ status: 200, body: { last_success_at: "2026-11-01T10:00:00Z", failing: 2, accounts: 3, clore_key_set: true } }) });
     await renderApp("/");
-    expect(await screen.findByText("فشلت مزامنة 2 حساب")).toBeInTheDocument();
+    // In the pill, and said once to screen readers (the hidden live region).
+    expect(await screen.findAllByText("تعثّر جمع البيانات من حسابين")).not.toHaveLength(0);
   });
 
   it("lets an admin refresh the data: one sync pass, then every figure is fetched again", async () => {
@@ -135,23 +136,23 @@ describe("app shell", () => {
       "POST /api/sync/run": () => ({ status: 200, body: { ok: true } }),
     });
     await renderApp("/");
-    await userEvent.click(await screen.findByRole("button", { name: "تحديث البيانات" }));
+    await userEvent.click(await screen.findByRole("button", { name: "اجمع الآن" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/sync/run")).toBe(true));
-    expect(await screen.findByText("تم تحديث البيانات.")).toBeInTheDocument();
+    expect(await screen.findByText("جُمعت البيانات.")).toBeInTheDocument();
     await waitFor(() => expect(statusReads).toBeGreaterThanOrEqual(2));
   });
 
   it("gives the refresh button to admins only", async () => {
     mockApi({ ...me("editor"), "GET /api/sync/status": () => ({ status: 200, body: { last_success_at: null, failing: 0, accounts: 1, clore_key_set: true } }) });
     await renderApp("/");
-    await screen.findByText("لم تتم أي مزامنة بعد");
-    expect(screen.queryByRole("button", { name: "تحديث البيانات" })).not.toBeInTheDocument();
+    await screen.findByText("لم تُجمع البيانات بعد");
+    expect(screen.queryByRole("button", { name: "اجمع الآن" })).not.toBeInTheDocument();
   });
 
   it("puts the open-dues count on the overview item", async () => {
     mockApi({ ...me("viewer"), "GET /api/dues/count?kind=gpu": () => ({ status: 200, body: { open_count: 3, open_usd: "40.00" } }) });
     await renderApp("/settings");
-    const nav = await screen.findByRole("navigation", { name: "main" });
+    const nav = await screen.findByRole("navigation", { name: "القائمة" });
     const badge = await within(nav).findByTestId("dues-badge");
     expect(badge).toHaveTextContent("3");
     expect(within(nav).getByRole("link", { name: /نظرة عامة/ })).toContainElement(badge);
@@ -168,7 +169,7 @@ describe("app shell", () => {
   it("has no coin price cards in the header", async () => {
     const calls = mockApi(me("admin"));
     await renderApp("/");
-    await screen.findByRole("navigation", { name: "main" });
+    await screen.findByRole("navigation", { name: "القائمة" });
     expect(calls.some((c) => c.url.startsWith("/api/market"))).toBe(false);
   });
 
@@ -191,7 +192,7 @@ describe("app shell", () => {
       },
     });
     await renderApp("/");
-    await userEvent.click(await screen.findByRole("button", { name: "Test editor" }));
+    await userEvent.click(await screen.findByRole("button", { name: "قائمة الحساب: Test editor" }));
     await userEvent.click(await screen.findByText("تسجيل الخروج"));
     await waitFor(() => expect(screen.getByRole("button", { name: "دخول" })).toBeInTheDocument());
     const logout = calls.find((c) => c.url === "/api/auth/logout")!;

@@ -1,21 +1,11 @@
 import { Text } from "@mantine/core";
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Language } from "../i18n";
 import { formatDateTime } from "../lib/format";
 
-const TICK_MS = 15_000;
-
 /** The time now, moving on every few seconds, for figures that count down. */
-export function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), TICK_MS);
-    return () => clearInterval(id);
-  }, []);
-  return now;
-}
+export { useNow } from "../lib/figures";
 
 /** What's left of a contract, in days, hours and minutes. */
 export function TimeLeft({ end, now }: { end: string; now: number }) {

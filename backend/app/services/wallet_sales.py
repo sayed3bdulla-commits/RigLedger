@@ -28,8 +28,8 @@ from typing import Any
 from sqlalchemy import desc, select, text
 from sqlalchemy.orm import Session
 
-from app.core.money import ZERO, allocate
-from app.core.timeutil import utcnow
+from app.core.money import ZERO, allocate, cents
+from app.core.timeutil import accounting_day_bounds, utcnow
 from app.models import (
     Partner,
     PlatformSnapshot,
@@ -37,7 +37,7 @@ from app.models import (
     WalletSale,
     WalletSalePart,
 )
-from app.services import accounting, audit
+from app.services import accounting, audit, local_currency
 from app.services import settings as cfg_service
 from app.services.accounting import STORE_QUANTUM
 from app.services.audit import AuditContext
@@ -149,10 +149,28 @@ def pending(db: Session, pos: Position, balances: dict[str, Decimal] | None = No
     return out
 
 
-def _usd(db: Session, amount: Decimal, currency: str) -> Decimal:
-    worth = cfg_service.to_usd(db, amount, currency, utcnow())
+def _day_end(db: Session, on: date | None) -> datetime:
+    """The end of business day `on` (now for today, a later day or none): a sale entered for a
+    past day is valued at that day's rate and price."""
+    now = utcnow()
+    if on is None:
+        return now
+    config = cfg_service.accounting_config(db, now)
+    return min(accounting_day_bounds(on, config.timezone, config.day_start_hour)[1], now)
+
+
+def _usd(db: Session, amount: Decimal, currency: str, on: date | None = None) -> Decimal:
+    """`amount` in USD at the rate stored at the end of day `on` (now when not given)."""
+    if currency not in ("USD", local_currency.LOCAL):
+        raise SaleError("the currency is USD or the local currency")
+    code = local_currency.current(db).code if currency == local_currency.LOCAL else currency
+    if currency == local_currency.LOCAL:
+        places = local_currency.current(db).decimals
+        if amount != amount.quantize(Decimal(1).scaleb(-places)):
+            raise SaleError(f"{code} has {places} decimal places")
+    worth = cfg_service.to_usd(db, amount, currency, _day_end(db, on))
     if worth is None:
-        raise SaleError(f"no exchange rate for {currency}")
+        raise SaleError(f"no exchange rate for {code}")
     return worth[0].quantize(STORE_QUANTUM)
 
 
@@ -349,8 +367,8 @@ def side_sales(db: Session, side: set[int] | None, limit: int = 12) -> list[dict
         for p in mine:
             if p.currency != "USD":
                 coins[p.currency] += p.units
-        book = sum((p.book_usd for p in mine), ZERO).quantize(CENT)
-        got = sum((p.proceeds_usd for p in mine), ZERO).quantize(CENT)
+        book = cents(sum((p.book_usd for p in mine), ZERO))
+        got = cents(sum((p.proceeds_usd for p in mine), ZERO))
         out.append({"id": sale.id, "sold_on": sale.sold_on, "left_at": sale.left_at,
                     "auto": sale.auto, "amount": sale.amount, "currency": sale.currency,
                     "coins": {c: v.quantize(COIN_PLACES) for c, v in sorted(coins.items())},
@@ -530,10 +548,12 @@ def record_units(db: Session, ctx: AuditContext, kind: str, coin: str, units: De
         raise SaleError(f"nobody has {coin} left to sell")
     if units <= 0 or units > held + COIN_PLACES:
         raise SaleError(f"only {held.quantize(COIN_PLACES)} {coin} are held")
-    total = _usd(db, amount, currency)
+    total = _usd(db, amount, currency, sold_on)
     if total <= 0:
         raise SaleError("enter how much it brought")
-    market = prices(db, {coin}).get(coin)
+    at = _day_end(db, sold_on)
+    worth = cfg_service.to_usd(db, Decimal(1), coin, at) if sold_on else None
+    market = worth[0] if worth else prices(db, {coin}).get(coin)  # that day's price, else today's
     sale = WalletSale(sold_on=sold_on or accounting.business_today(db), amount=amount,
                       currency=currency, usd_amount=total,
                       market_usd=(min(units, held) * market).quantize(STORE_QUANTUM)

@@ -1,5 +1,6 @@
 # Development/test database only. Bound to loopback; credentials are throwaway dev values.
-# Production uses docker-compose.yml (Phase 8) with secrets from .env.
+# Production uses docker-compose.yml with secrets from .env. scripts/dev-init-db.sql adds gpu_test
+# for the backend tests.
 services:
   db:
     image: postgres:16

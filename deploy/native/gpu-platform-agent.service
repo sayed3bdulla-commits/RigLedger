@@ -1,17 +1,30 @@
 [Unit]
-Description=GPU platform telemetry agent (reads sensors only)
+Description=RigLedger sensor agent on the panel's own machine (reads the cards only)
+# Runs once this machine has its token: the panel's "Add machine" command, run here, writes it.
 ConditionPathExists=|/etc/gpu-platform/agent.env
 ConditionPathExists=|/var/lib/gpu-platform/agent.token
 
 [Service]
 Type=oneshot
 User=gpupanel
-EnvironmentFile=/etc/gpu-platform/env
+# Not the panel's own env file (it holds SECRET_KEY and the database password): local-agent.env has
+# only the panel's host name (install-native.sh writes it), agent.env this machine's token.
+EnvironmentFile=-/etc/gpu-platform/local-agent.env
 EnvironmentFile=-/etc/gpu-platform/agent.env
 ExecStart=/usr/bin/python3 /opt/gpu-platform/bin/gpu-agent.py
 Nice=10
+# /var/lib/gpu-platform, writable: the legacy mining choice (mining.wanted) for gpu-miner-control.sh.
+StateDirectory=gpu-platform
+StateDirectoryMode=0750
+TimeoutStartSec=60
+# Sandboxing (systemd.exec(5)). nvidia-smi needs the GPU device nodes, so /dev stays visible.
 NoNewPrivileges=true
+PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/gpu-platform
-TimeoutStartSec=60
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true

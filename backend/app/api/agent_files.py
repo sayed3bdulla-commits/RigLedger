@@ -33,15 +33,26 @@ HOST_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?")
 
 def panel_url(settings: Settings) -> str | None:
     """The panel's public address when it is `https://` and a plain host name (with an optional
-    port); otherwise `https://` and the first host the panel answers to that isn't a wildcard; or
-    None."""
+    port); otherwise `https://` and the first host the panel answers to that is neither a wildcard
+    nor this computer's own name (localhost, 127.0.0.1); or None."""
     public = settings.public_base_url.rstrip("/")
-    if public.startswith("https://") and HOST_RE.fullmatch(public.removeprefix("https://")):
+    host = public.removeprefix("https://")
+    if public.startswith("https://") and HOST_RE.fullmatch(host) and not _local(host):
         return public
     for host in settings.allowed_hosts:
-        if host and "*" not in host:
+        if host and "*" not in host and not _local(host):
             return f"https://{host}" if HOST_RE.fullmatch(host) else None
     return None
+
+
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"})  # noqa: S104
+
+
+def _local(host: str) -> bool:
+    """This computer's own names: another machine reaching them would reach itself, so they are
+    never put in an install command (the placeholder is, for the owner to replace)."""
+    name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    return name.lower() in LOCAL_HOSTS or name.lower().endswith(".localhost")
 
 
 def candidate_roots() -> list[Path]:

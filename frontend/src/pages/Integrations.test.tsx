@@ -36,20 +36,37 @@ describe("partner accounts", () => {
   it("can stop an account, but never the one signed in", async () => {
     const calls = mockApi({ ...me("admin"), ...status(), "GET /api/users": ok([user({ id: 1, username: "admin", role: "admin", partner_id: null }), user({})]), "PATCH /api/users/2": ok(user({ is_active: false })) });
     await renderApp("/settings?tab=users");
-    const buttons = await screen.findAllByRole("button", { name: "إيقاف" });
+    const buttons = await screen.findAllByRole("button", { name: /^إيقاف حساب/ });
     expect(buttons).toHaveLength(1);
     await userEvent.click(buttons[0]);
+    // said first: the person is signed out at once
+    const ask = await screen.findByRole("dialog");
+    expect(ask).toHaveTextContent("يخرج");
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    await userEvent.click(within(ask).getByRole("button", { name: "إيقاف" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH" && c.url === "/api/users/2" && c.body?.includes("false"))).toBe(true));
   });
 
-  it("asks to stay signed in by default", async () => {
+  it("manages accounts for the owner only: another admin sees the list and nothing to change", async () => {
+    const admin = makeMe("admin");
+    mockApi({ "GET /api/auth/me": ok({ ...admin, user: { ...admin.user, is_owner: false } }), ...status(),
+      "GET /api/users": ok([user({ id: 1, username: "admin", role: "admin", partner_id: null }), user({})]) });
+    await renderApp("/settings?tab=users");
+    expect(await screen.findByText("ali")).toBeInTheDocument();
+    expect(screen.getByText("مالك اللوحة وحده يضيف الحسابات ويغيّرها.")).toBeInTheDocument();
+    for (const name of [/^إضافة حساب/, /^إضافة مستخدم/, /^تغيير كلمة مرور/, /^إيقاف حساب/]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it("leaves 'stay signed in' off unless the person ticks it", async () => {
     const calls = mockApi({ "GET /api/auth/me": () => ({ status: 401, body: { detail: "not_authenticated" } }), "POST /api/auth/login": () => ({ status: 401, body: { detail: "invalid_credentials" } }) });
     await renderApp("/login");
     await userEvent.type(await screen.findByLabelText(/اسم المستخدم/), "ali");
     await userEvent.type(screen.getByLabelText(/كلمة المرور/), "x");
-    expect(screen.getByRole("checkbox", { name: /ابقَ مسجلًا/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /ابقَ مسجلًا/ })).not.toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "دخول" }));
-    await waitFor(() => expect(JSON.parse(calls.find((c) => c.method === "POST")!.body!)).toMatchObject({ remember: true }));
+    await waitFor(() => expect(JSON.parse(calls.find((c) => c.method === "POST")!.body!)).toMatchObject({ remember: false }));
   });
 });
 
@@ -78,7 +95,7 @@ describe("action password", () => {
     await tryToAct();
     await userEvent.type(await screen.findByLabelText("كلمة السر"), "first-try");
     await userEvent.click(screen.getByRole("button", { name: "تنفيذ" }));
-    expect(await screen.findByText(/كلمة المرور غير صحيحة/)).toBeInTheDocument();
+    expect(await screen.findByText(/كلمة السر غير صحيحة/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("كلمة السر"), "second-try");
     await userEvent.click(screen.getByRole("button", { name: "تنفيذ" }));
     await waitFor(() => {
@@ -119,7 +136,7 @@ describe("one action password", () => {
       "GET /api/partners": ok([{ id: 2, code: "P2", name: "Sara" }]), "POST /api/users": () => ({ status: 428, body: { detail: "action_password_required" } }) });
     await renderApp("/settings?tab=users");
     expect(await screen.findByText("المالك")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "إيقاف" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^إيقاف حساب/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Test admin/ }));
     expect(screen.queryByText("تغيير كلمة السر")).not.toBeInTheDocument();
   });
@@ -134,15 +151,15 @@ describe("integrations", () => {
     await renderApp("/settings?tab=links");
     expect(await screen.findByText(/Clore refused the API key/)).toBeInTheDocument();
     expect(screen.getByText("فشل")).toBeInTheDocument();
-    expect(await screen.findByText("فشلت مزامنة 1 حساب")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "مزامنة الآن" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "تحديث البيانات" })).not.toBeInTheDocument();
+    expect(await screen.findAllByText("تعثّر جمع البيانات من حساب واحد")).not.toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "اجمع الآن" })).not.toBeInTheDocument();
   });
 
   it("lets the admin run a sync", async () => {
     const calls = mockApi({ ...me("admin"), ...routes, "POST /api/sync/run": ok({ accounts: [] }) });
     await renderApp("/settings?tab=links");
-    await userEvent.click(await screen.findByRole("button", { name: "مزامنة الآن" }));
+    const buttons = await screen.findAllByRole("button", { name: "اجمع الآن" }); // the header has one too
+    await userEvent.click(buttons.find((b) => !b.closest("header"))!);
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/sync/run")).toBe(true));
   });
 
@@ -190,7 +207,7 @@ describe("integrations", () => {
     mockApi({ ...me(), ...routes, ...status(), "GET /api/integrations": ok([]) });
     await renderApp("/settings?tab=links");
     expect(await screen.findByText("مفتاح Clore غير مضبوط")).toBeInTheDocument();
-    expect(screen.getByText(/gpu-platform\/env/)).toBeInTheDocument();
+    expect(screen.getByText(/CLORE_API_KEY/)).toBeInTheDocument(); // where it goes, never a command or a value
   });
 
   it("says nothing of Clore on the ASIC side", async () => {

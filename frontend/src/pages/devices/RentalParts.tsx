@@ -22,12 +22,6 @@ export function duration(t: TFunction, start: string, end: string | null, now = 
   return t("rentals.d_days", { days: Math.floor(hours / 24), hours: hours % 24 });
 }
 
-/** Hours between two instants, for display. An open rental counts up to now. */
-export function durationHours(start: string, end: string | null, now = Date.now()): string {
-  const ms = (end ? new Date(end).getTime() : now) - new Date(start).getTime();
-  return (Math.max(ms, 0) / 3_600_000).toFixed(2);
-}
-
 /** The running contract: what really reaches the wallet a day, its price, and the time left. */
 export function RentalNow({ rental }: { rental: Rental }) {
   const { t, i18n } = useTranslation();
@@ -68,15 +62,12 @@ export function RentalNow({ rental }: { rental: Rental }) {
   );
 }
 
-/** The rentals of this side, with the same query the whole page shares. */
-export const useRentals = () => useQuery({ queryKey: ["int", "rentals"], queryFn: intApi.rentals });
-
 /** No Clore key: nothing about rentals can be read. Shown at the top of the page. */
 export function CloreKeyWarning() {
   const { t } = useTranslation();
   const status = useQuery({ queryKey: ["int", "status"], queryFn: intApi.status });
   if (!status.data || status.data.clore_key_set) return null;
-  return <Alert color="warn" variant="light">{t("rentals.no_key")} <Link to="/integrations">{t("nav.integrations")}</Link></Alert>;
+  return <Alert color="warn" variant="light">{t("rentals.no_key")} <Link to="/settings?tab=links">{t("settings.tabs.links")}</Link></Alert>;
 }
 
 /** Rarely used: a CSV export of earnings imported. */
@@ -139,6 +130,7 @@ function CsvForm({ opened, onClose }: { opened: boolean; onClose: () => void }) 
   );
   return (
     <FormModal title={t("rentals.import_csv")} size="lg" opened={opened} onClose={onClose} error={error} busy={previewM.isPending || commitM.isPending}
+      submitLabel={t("machinesUi.csv_preview_submit")}
       onSubmit={() => { setError(null); if (!ready) setError(t("common.required")); else previewM.mutate(); }}>
       <Text size="sm">{t("rentals.csv_intro")}</Text>
       <FileInput label={t("rentals.csv_file")} accept=".csv,text/csv" onChange={(f) => void onFile(f)} clearable />
@@ -165,7 +157,7 @@ function CsvForm({ opened, onClose }: { opened: boolean; onClose: () => void }) 
           {Object.entries(preview.net_by_currency).map(([c, v]) => <Text key={c} size="sm" dir="ltr">{trimDecimal(v)} {c}</Text>)}
           {preview.errors.slice(0, 5).map((e) => <Text key={e.line} size="xs">{t("rentals.line")} {e.line}: {e.error}</Text>)}
           {preview.error_count === 0 && preview.new_rows > 0 && (
-            <Button mt="xs" size="xs" loading={commitM.isPending} onClick={() => commitM.mutate()}>{t("rentals.csv_commit")}</Button>
+            <Button mt="xs" size="sm" loading={commitM.isPending} onClick={() => commitM.mutate()}>{t("rentals.csv_commit")}</Button>
           )}
         </Alert>
       )}

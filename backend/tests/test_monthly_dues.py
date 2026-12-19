@@ -304,8 +304,8 @@ class TestRoutes:
             [logged] = s.scalars(select(AuditLog).where(
                 AuditLog.entity_type == "partner_transaction")).all()
             assert logged.action == "create" and logged.new_values["due_month"] == "2026-11-01"
-        undo = strict.client.post(f"/api/partner-transactions/{row['id']}/undo", json={},
-                                  headers=headers)
+        last = strict.client.get("/api/undo/last").json()["last"]
+        undo = strict.client.post("/api/undo", json={"key": last["key"]}, headers=headers)
         assert undo.status_code == 200, undo.text
         assert strict.client.get("/api/dues?kind=gpu").json()["open_count"] == 2
         part = strict.client.post("/api/dues/pay", json={
@@ -438,14 +438,16 @@ class TestFee:
 
     def test_each_month_with_a_profit_loses_the_fee_once(self, db, monkeypatch):
         _p, _rig, (x, y) = world(db, monkeypatch, [(NOV, "110", "10"), (JAN, "50", "0")])
-        before = lines_of(db, x)
+        before = lines_of(db, x)  # SIM-11: the fee shows as soon as the month is read
         assert dues.ensure_fees(db, CTX, "gpu") == 4  # X and Y, November and January
         assert dues.ensure_fees(db, CTX, "gpu") == 0  # never twice
         after = lines_of(db, x)
         for month in ("2026-11", "2027-01"):
-            assert after[month]["due_usd"] == before[month]["due_usd"] - dues.MONTHLY_FEE
-            assert {"type": "fee", "month": month, "amount_usd": -dues.MONTHLY_FEE} in (
-                after[month]["lines"])
+            assert after[month]["due_usd"] == before[month]["due_usd"]
+            assert after[month]["due_usd"] == before[month]["profit_usd"] - dues.MONTHLY_FEE
+            for lines in (before, after):
+                assert {"type": "fee", "month": month, "amount_usd": -dues.MONTHLY_FEE} in (
+                    lines[month]["lines"])
         assert not any(line["type"] == "fee" for line in after["2026-12"]["lines"])  # no profit
         fees = db.scalars(select(PartnerTransaction).where(
             PartnerTransaction.kind == WithdrawalKind.FEE)).all()
@@ -455,11 +457,13 @@ class TestFee:
 
     def test_paying_takes_the_fee_first(self, db, monkeypatch):
         _p, _rig, (x, _y) = world(db, monkeypatch, [(NOV, "110", "10")])
-        due = lines_of(db, x)["2026-11"]["due_usd"]
+        read = lines_of(db, x)["2026-11"]
+        due = read["due_usd"]  # SIM-11: the due read before paying already has the fee off
+        assert due == read["profit_usd"] - dues.MONTHLY_FEE
         rows = dues.pay_month(db, CTX, "gpu", x, "2026-11")
-        assert sum(r.amount_usd for r in rows) == due - dues.MONTHLY_FEE
+        assert sum(r.amount_usd for r in rows) == due
         line = lines_of(db, x)["2026-11"]
-        assert line["status"] == "paid" and line["due_usd"] == due - dues.MONTHLY_FEE
+        assert line["status"] == "paid" and line["due_usd"] == due
         self._open_adds_up(db)
 
     def test_a_month_paid_before_its_fee_gives_it_to_the_next_month(self, db, monkeypatch):
@@ -561,3 +565,57 @@ class TestFeeSides:
         assert [f.voided_at for f in gpu_fees] == [None]  # one, never voided and re-added
         fees = [line for line in lines_of(db, x)["2026-11"]["lines"] if line["type"] == "fee"]
         assert fees == [{"type": "fee", "month": "2026-11", "amount_usd": -dues.MONTHLY_FEE}]
+
+
+class TestInstallNeutral:
+    """SIM-05 / ACC-12 / SIM-11 / SIM-12 (round 7): a new install charges no fee and its dues start
+    with its books; a month paid in full reads as paid on the partners page's month view."""
+
+    def test_a_new_install_has_no_fee(self, db, monkeypatch):
+        monkeypatch.setattr(dues, "DEFAULT_FIRST_MONTH", None)
+        world(db, monkeypatch, [(DEC, "60", "10")])
+        rules = dues.fee_rules(db, "gpu")
+        assert rules["versions"] == [{"from": "2026-12", "default": {"mode": "none", "value": "0"},
+                                      "partners": {}}]
+        assert dues.ensure_fees(db, CTX, "gpu") == 0
+
+    def test_the_first_due_month_is_the_books_first(self, db, monkeypatch):
+        """Books from October: October is due on its own (no owner's 2026-11 in the code)."""
+        monkeypatch.setattr(dues, "DEFAULT_FIRST_MONTH", None)
+        _p, _rig, (x, _y) = world(db, monkeypatch, [(OCT_30, "20", "0"), (NOV, "110", "10")])
+        assert dues.first_due_month(db) == "2026-10"
+        months = lines_of(db, x)
+        assert months["2026-10"]["due_usd"] == D("12.00")
+        assert months["2026-11"]["due_usd"] == D("61.00")
+        dues.pay_month(db, CTX, "gpu", x, "2026-10")
+        assert lines_of(db, x)["2026-10"]["status"] == "paid"
+
+    def test_a_stored_first_month_wins(self, db, monkeypatch):
+        from datetime import UTC, datetime
+
+        from app.models import AppSetting
+
+        monkeypatch.setattr(dues, "DEFAULT_FIRST_MONTH", None)
+        _p, _rig, (x, _y) = world(db, monkeypatch, [(OCT_30, "20", "0"), (NOV, "110", "10")])
+        db.add(AppSetting(key=dues.FIRST_MONTH_KEY, value="2026-11",
+                          effective_from=datetime(2000, 1, 1, tzinfo=UTC)))
+        db.flush()
+        assert dues.first_due_month(db) == "2026-11"
+        assert set(lines_of(db, x)) == {"2026-11", "2026-12", "2027-01"}
+        assert lines_of(db, x)["2026-11"]["due_usd"] == D("73.00")  # October rolls in
+
+    def test_the_fee_note_is_no_fixed_language(self, db, monkeypatch, with_fee):
+        world(db, monkeypatch, [(NOV, "110", "10")])
+        dues.ensure_fees(db, CTX, "gpu")
+        fees = db.scalars(select(PartnerTransaction).where(
+            PartnerTransaction.kind == WithdrawalKind.FEE)).all()
+        assert fees and all(f.notes is None for f in fees)
+
+    def test_a_month_paid_in_full_reads_as_paid(self, db, monkeypatch):
+        _p, _rig, (x, _y) = world(db, monkeypatch, [(NOV, "110", "10"), (DEC, "60", "10")])
+        dues.pay_month(db, CTX, "gpu", x, "2026-11")
+        statement = project.partners_statement(db, "gpu", date(2026, 11, 1), date(2026, 11, 30))
+        dues.month_view(db, "gpu", "2026-11", statement)
+        row = next(r for r in statement["partners"] if r["id"] == x)
+        assert (row["due"], row["paid"], row["owed"]) == (D("61.00"), D("61.00"), D("0"))
+        assert row["month"]["status"] == "paid"

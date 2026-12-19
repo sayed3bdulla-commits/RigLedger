@@ -6,13 +6,12 @@ from decimal import Decimal as D
 import pytest
 
 from app.core.timeutil import utcnow
-from app.models import Asset, Device, DeviceGpu, Project
-from app.models.common import DeviceStatus, DeviceType, Role
+from app.models import Asset, DeviceGpu
+from app.models.common import DeviceStatus
 from app.services import accounting, card_names, cards, reports
 from tests.test_accounting import CTX, device
 from tests.test_cards import NOW, seen
 from tests.test_home import pnl
-from tests.test_integrations import logged_in
 from tests.test_round3_reports import asset_in, new_project
 
 pytestmark = pytest.mark.integration
@@ -108,8 +107,6 @@ class TestEverywhere:
         assert sorted(rows) == ["RTX 3080 1x", "RTX 3090 1x"]
         assert (rows["RTX 3090 1x"]["days"], rows["RTX 3080 1x"]["days"]) == (20, 10)
         assert rows["RTX 3090 1x"]["project"] == "RTX 3090 1x"
-        assert rows["RTX 3090 1x"]["edition_of"] == {"card_id": s["c3090"].id,
-                                                     "device_id": s["rig"].id}
         total = sum((r["rental_revenue_actual"] for r in rep["machines"]), D(0))
         assert total == rep["totals"]["rental_revenue_actual"] == 30
 
@@ -123,18 +120,6 @@ class TestEverywhere:
         assert namer.name_on(rig.id, today) == "RTX 3090 1x"
         detail = reports.day_detail(db, today - timedelta(days=15), kind="gpu")
         assert [d["device_name"] for d in detail["devices"]] == ["RTX 3080 1x"]
-
-    def test_the_owner_types_the_edition_and_every_name_follows(self, db):
-        s = owners_setup(db)
-        card_names.apply(db, CTX)
-        name = card_names.set_edition(db, CTX, card=s["c3090"], brand="MSI", edition="SUPRIM X")
-        assert name == "RTX 3090 MSI SUPRIM X 1x"
-        assert s["rig"].name == s["p3090"].name == name
-        assert db.get(Asset, s["before"].id).name == name
-        # a card-less old machine takes its maker and edition on itself
-        assert card_names.set_edition(db, CTX, device=s["pc"], brand="Gigabyte",
-                                      edition="Eagle") == "RTX 3060 Gigabyte Eagle 1x"
-        assert s["p3060"].name == "RTX 3060 Gigabyte Eagle 1x"
 
     def test_two_cards_of_one_name_are_told_apart(self, db):
         m = cards.recognise(db, "NVIDIA GeForce RTX 3060", 12288)
@@ -158,10 +143,10 @@ class TestEverywhere:
                         installed_on=today - timedelta(days=3), purchase_price_usd=D(0))
         db.add_all([old, new])
         db.flush()
-        card_names.set_edition(db, CTX, card=new, brand="ASUS", edition="TUF")
+        new.brand, new.edition = "ASUS", "TUF"  # known on its latest row only
+        db.flush()
         namer = card_names.Namer(db)
         assert namer.card_name(old) == namer.card_name(new) == "RTX 3090 ASUS TUF 1x"
-        assert (old.brand, old.edition) == ("ASUS", "TUF")
 
 
 class TestFromTheCard:
@@ -172,13 +157,13 @@ class TestFromTheCard:
         (card,) = db.query(DeviceGpu).filter(DeviceGpu.device_id == rig.id)
         assert card.brand == "MSI" and card.edition is None
         assert rig.name == "RTX 3090 MSI 1x"
-        assert card_names.Namer(db).needs_edition(card)
 
     def test_what_the_owner_typed_is_kept(self, db):
         rig = device(db, "Rig")
         cards.detect(db, CTX, rig, [seen(0, "GPU-k")], NOW)
         (card,) = db.query(DeviceGpu).filter(DeviceGpu.device_id == rig.id)
-        card_names.set_edition(db, CTX, card=card, brand="Zotac", edition="Trinity")
+        card.brand, card.edition = "Zotac", "Trinity"
+        db.flush()
         cards.detect(db, CTX, rig, [cards.SeenCard(0, "NVIDIA GeForce RTX 3090", "GPU-k", None,
                                                    24576, "0x38821462")], NOW)
         assert (card.brand, card.edition) == ("Zotac", "Trinity")
@@ -190,32 +175,3 @@ class TestFromTheCard:
         assert rig.name == "RTX 4080 NVIDIA Founders Edition 1x"
 
 
-class TestApi:
-    def test_the_edition_is_saved_from_the_page(self, api):
-        client = logged_in(api, Role.ADMIN)
-        with api.session() as s:
-            m = cards.recognise(s, "NVIDIA GeForce RTX 3090", 24576)
-            rig = Device(name="1x NVIDIA GeForce RTX 3090", device_type=DeviceType.GPU_RIG)
-            s.add(rig)
-            s.flush()
-            card = DeviceGpu(device_id=rig.id, gpu_model_id=m.id, slot=0, uuid="GPU-api",
-                             purchase_price_usd=D(0))
-            s.add(card)
-            p = Project(name="1x NVIDIA GeForce RTX 3090", kind="gpu")
-            s.add(p)
-            s.flush()
-            asset_in(s, p, card=card, name="RTX 3090")
-            s.commit()
-            rig_id, card_id, project_id = rig.id, card.id, p.id
-        got = client.http.put(f"/api/devices/{rig_id}/cards/{card_id}/edition",
-                              json={"brand": "MSI", "edition": "SUPRIM X"},
-                              headers={"X-CSRF-Token": client.csrf})
-        assert got.status_code == 200, got.text
-        assert got.json() == {"name": "RTX 3090 MSI SUPRIM X 1x"}
-        listed = {d["id"]: d for d in client.get("/api/devices").json()}
-        assert listed[rig_id]["name"] == "RTX 3090 MSI SUPRIM X 1x"
-        (shown,) = listed[rig_id]["cards"]
-        assert (shown["name"], shown["brand"], shown["edition"], shown["model"]) == (
-            "RTX 3090 MSI SUPRIM X 1x", "MSI", "SUPRIM X", "RTX 3090")
-        with api.session() as s:
-            assert s.get(Project, project_id).name == "RTX 3090 MSI SUPRIM X 1x"

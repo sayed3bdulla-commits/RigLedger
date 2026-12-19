@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_env: Literal["development", "test", "production"] = "development"
-    app_name: str = "GPU Mining & Rental Platform"
+    app_name: str = "RigLedger"
 
     secret_key: SecretStr = SecretStr("dev-secret-key-not-for-production")
     database_url: str = "postgresql+psycopg://gpu:gpu@127.0.0.1:5433/gpu_dev"
@@ -34,18 +34,21 @@ class Settings(BaseSettings):
     # Only needed if the SPA is served from a different origin than the API.
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
-    # A new install's accounting timezone (migration 0002 seeds it); later changed in Settings.
-    default_timezone: str = "Asia/Bahrain"
-    # The local currency electricity is priced in, beside USD. Its rate to USD is the editable
-    # FX row the database keeps under the code "BHD" (the column values stay "BHD" so stored
-    # history keeps its meaning); these only name it on invoices and in the UI.
-    local_currency: str = "BHD"
-    local_currency_label_ar: str = "د.ب"
-    local_currency_name_en: str = "Bahraini dinars"
-    local_currency_name_ar: str = "الدينار البحريني"
-    # One thousandth of the currency (fils); empty hides the sub-unit on invoices.
-    local_currency_subunit_en: str = "fils"
-    local_currency_subunit_ar: str = "فلس"
+    # A new install's accounting timezone (migration 0002 seeds it; the installers write the
+    # machine's zone); later changed in Settings.
+    default_timezone: str = "UTC"
+    # These only seed a new, empty database's local currency (migration 0045): after that it is
+    # chosen in Settings and kept in the database (services/local_currency.py). Empty: the install
+    # starts with US dollars only until a local currency is chosen in Settings.
+    local_currency: str = ""
+    local_currency_label_ar: str = ""  # the Arabic sign; empty: the code ("د.ب" for BHD)
+    local_currency_symbol_en: str = ""  # empty: the code ("BD" for BHD)
+    local_currency_name_en: str = ""  # empty: the code ("Bahraini dinars" for BHD)
+    local_currency_name_ar: str = ""
+    local_currency_decimals: int | None = Field(default=None, ge=0, le=3)  # None: 2 (BHD 3)
+    # Its sub-unit (fils, halala, cents); empty: none (fils for BHD).
+    local_currency_subunit_en: str = ""
+    local_currency_subunit_ar: str = ""
     enable_api_docs: bool = True
 
     # Sessions & login throttling
@@ -58,7 +61,7 @@ class Settings(BaseSettings):
     login_max_failures_per_ip: int = Field(default=20, ge=1)
     password_min_length: int = Field(default=12, ge=8)
 
-    # Platform credentials (Phase 6). Never exposed to the frontend.
+    # Platform credentials. Never exposed to the frontend.
     clore_api_key: SecretStr | None = None
     kryptex_addresses: str = ""  # "coin:address,coin:address" — public addresses, no key
     market_enabled: bool = True  # read the public GPU marketplaces hourly (services/market.py)
@@ -92,14 +95,6 @@ class Settings(BaseSettings):
             if "*" in self.allowed_hosts:
                 raise ValueError("ALLOWED_HOSTS must list explicit host names in production")
         return self
-
-    @property
-    def local_currency_names(self) -> dict[str, str]:
-        """The local currency's names for invoices and the UI."""
-        return {"code": self.local_currency, "label_ar": self.local_currency_label_ar,
-                "name_en": self.local_currency_name_en, "name_ar": self.local_currency_name_ar,
-                "subunit_en": self.local_currency_subunit_en,
-                "subunit_ar": self.local_currency_subunit_ar}
 
     @property
     def is_production(self) -> bool:

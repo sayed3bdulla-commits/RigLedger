@@ -15,7 +15,7 @@ const HOLDINGS = {
   partners: PARTNERS, prices: { CLORE: { avg_arrival: "0.006", now: "0.0038" } }, outside: ["XMR"],
   totals: { book_usd: "6.00", now_usd: "4.69", difference_usd: "-1.31", realised_usd: "0.40" },
   sales: [
-    { id: 6, sold_on: "2026-12-07", left_at: null, auto: false, amount: "2.256", currency: "BHD", coins: { XMR: "5" }, book_usd: "5.00", proceeds_usd: "6.00", difference_usd: "1.00" },
+    { id: 6, sold_on: "2026-12-07", left_at: null, auto: false, amount: "2.256", currency: "LOCAL", coins: { XMR: "5" }, book_usd: "5.00", proceeds_usd: "6.00", difference_usd: "1.00" },
     { id: 5, sold_on: "2026-12-05", left_at: "2026-12-05T10:00:00Z", auto: true, amount: "40.00", currency: "USD", coins: { CLORE: "27350.91" }, book_usd: "50.00", proceeds_usd: "40.00", difference_usd: "-10.00" },
   ],
 };

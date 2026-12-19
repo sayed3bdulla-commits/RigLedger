@@ -7,13 +7,10 @@ and energy are attributed to days by the exact overlap, never by "whole days".
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from zoneinfo import ZoneInfo
-
-from app.core.money import ZERO
 
 SECONDS_PER_HOUR = Decimal(3600)
 
@@ -26,12 +23,6 @@ def ensure_aware(dt: datetime) -> datetime:
     if dt.tzinfo is None or dt.utcoffset() is None:
         raise ValueError("naive datetime not allowed; attach a timezone")
     return dt.astimezone(UTC)
-
-
-def from_unix(ts: int | float, *, milliseconds: bool = False) -> datetime:
-    """Platform timestamps: Kryptex uses seconds, Clore `remaining_time` uses ms."""
-    seconds = ts / 1000 if milliseconds else ts
-    return datetime.fromtimestamp(seconds, UTC)
 
 
 def hours_between(start: datetime, end: datetime) -> Decimal:
@@ -62,34 +53,6 @@ def accounting_day_of(moment: datetime, tz: str, day_start_hour: int = 0) -> dat
     return shifted.date()
 
 
-@dataclass(frozen=True)
-class DaySlice:
-    day: date
-    start: datetime  # UTC
-    end: datetime  # UTC
-    hours: Decimal
-
-
-def split_by_accounting_day(
-    start: datetime, end: datetime, tz: str, day_start_hour: int = 0
-) -> list[DaySlice]:
-    """Split [start, end) into per-accounting-day slices with exact hours."""
-    start, end = ensure_aware(start), ensure_aware(end)
-    if end < start:
-        raise ValueError("end before start")
-    slices: list[DaySlice] = []
-    day = accounting_day_of(start, tz, day_start_hour)
-    cursor = start
-    while cursor < end:
-        _, day_end = accounting_day_bounds(day, tz, day_start_hour)
-        slice_end = min(end, day_end)
-        if slice_end > cursor:
-            slices.append(DaySlice(day, cursor, slice_end, hours_between(cursor, slice_end)))
-        cursor = slice_end
-        day = day + timedelta(days=1)
-    return slices
-
-
 def merge_intervals(intervals: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
     """Union of half-open intervals; overlapping or touching intervals are merged.
 
@@ -105,10 +68,6 @@ def merge_intervals(intervals: list[tuple[datetime, datetime]]) -> list[tuple[da
         else:
             merged.append((s, e))
     return merged
-
-
-def union_hours(intervals: list[tuple[datetime, datetime]]) -> Decimal:
-    return sum((hours_between(s, e) for s, e in merge_intervals(intervals)), ZERO)
 
 
 class PeriodPreset(StrEnum):

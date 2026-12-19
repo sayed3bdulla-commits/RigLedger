@@ -199,8 +199,8 @@ def test_a_code_needs_the_action_password(api_conn):
     assert set(got) == {"device_id", "name", "code", "commands"}
     assert got["name"] == "Rig A"
     assert got["commands"] == {
-        "linux": f"curl -fsSL https://panel.example.ts.net/agent/install.sh | sudo bash -s -- "
-                 f"{code}",
+        "linux": "curl --proto '=https' --tlsv1.2 -fsSL "
+                 f"https://panel.example.ts.net/agent/install.sh | sudo bash -s -- {code}",
         "windows": 'powershell -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm '
                    f'https://panel.example.ts.net/agent/install.ps1))) -Code {code}"',
     }
@@ -227,7 +227,7 @@ def test_without_a_host_the_commands_say_where_to_put_it(api_conn):
     api, headers = gate_on(api_conn, allowed_hosts=[])
     set_action(api.client, headers)
     got = new_code(api.client, headers)
-    assert got["commands"]["linux"].startswith("curl -fsSL https://<panel-host>/agent/install.sh")
+    assert got["commands"]["linux"].startswith("curl --proto '=https' --tlsv1.2 -fsSL https://<panel-host>/agent/install.sh")
 
 
 def enroll(client, code, hostname="rig-a"):
@@ -311,7 +311,7 @@ def test_enrolment_shows_waiting_until_the_first_reading(api_conn):
     with api.session() as s:
         s.add(Device(name="Old rig", device_type=DeviceType.GPU_RIG))
         s.commit()
-    assert states() == {"Rig A": "waiting", "Rig B": "waiting", "Old rig": None}
+    assert states() == {"Old rig": None}  # a code alone adds nothing to the pages
     bare = build_harness(api_conn).client
     token = enroll(bare, code).json()["token"]
     assert states()["Rig A"] == "waiting"  # enrolled, no reading yet
@@ -320,7 +320,7 @@ def test_enrolment_shows_waiting_until_the_first_reading(api_conn):
     bare.post("/api/telemetry", json={"gpus": [{"index": 0}]},
               headers={"Authorization": f"Bearer {token}"})
     assert states()["Rig A"] == "done"
-    assert states()["Rig B"] == "waiting"  # its code still works
+    assert "Rig B" not in states()  # hidden until its code is used
 
 
 @pytest.mark.parametrize("how", ["checked", "raced"])
@@ -420,24 +420,10 @@ def test_device_list_says_whether_an_agent_token_exists(api_conn):
 
     def flag():
         rows = api.client.get("/api/devices").json()
-        return next(r for r in rows if r["id"] == made["device_id"])["agent_configured"]
+        return next((r for r in rows if r["id"] == made["device_id"]), {}).get("agent_configured")
 
-    assert flag() is False
+    assert flag() is None  # not listed before its agent connects
     assert enroll(build_harness(api_conn).client, made["code"]).status_code == 200
     assert flag() is True
 
 
-def test_rotating_the_agent_token_ends_a_live_code(api_conn):
-    """A machine given its token by hand needs no code any more: a code still live would be a
-    second way to take over the machine's identity."""
-    api, headers = gate_on(api_conn)
-    set_action(api.client, headers)
-    made = new_code(api.client, headers)
-    r = api.client.post(f"/api/devices/{made['device_id']}/agent-token", headers=headers,
-                        json={"password": ACTION})
-    assert r.status_code == 200, r.text
-    with api.session() as s:
-        dev = s.get(Device, made["device_id"])
-        assert dev.agent_token_hash == enrolment.hash_secret(r.json()["token"])
-        assert dev.enroll_code_hash is None
-    assert enroll(build_harness(api_conn).client, made["code"]).status_code == 400

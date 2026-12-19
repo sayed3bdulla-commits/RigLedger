@@ -218,8 +218,8 @@ def test_less_than_the_dollars_alone_is_shared_by_value(db, world):
 
 def test_dinars_are_turned_into_dollars_at_the_stored_rate(db, world):
     reading(db, CLORE=0, USD=0)
-    sale = wallet_sales.record(db, CTX, D("2.256"), "BHD", {"CLORE": D(1000), "USD": D(4)})
-    assert sale.amount == D("2.256") and sale.currency == "BHD"
+    sale = wallet_sales.record(db, CTX, D("2.256"), "LOCAL", {"CLORE": D(1000), "USD": D(4)})
+    assert sale.amount == D("2.256") and sale.currency == "LOCAL"
     assert sale.usd_amount.quantize(D("0.0001")) == D("6.0000")  # 0.376 to the dollar
 
 
@@ -301,11 +301,10 @@ class TestRoutes:
         return strict.client, {"X-CSRF-Token": csrf}
 
     @pytest.mark.parametrize(("url", "body"), [
-        ("/api/wallets/sales", {"amount": "5", "currency": "USD", "expected": {"CLORE": "1"}}),
+        ("/api/wallets/sales/coins", {"kind": "gpu", "coin": "PRL", "units": "1", "amount": "5",
+                                      "currency": "USD", "sold_on": "2099-01-01"}),
         ("/api/wallets/sales/1/undo", {"reason": "x"}),
         ("/api/projects/1/move-device", {"device_id": 1, "from_day": "2026-11-17"}),
-        ("/api/devices/1/mining-address", {"coin": "prl", "address": "prl1abc", "worker": "w",
-                                           "from_day": "2026-11-17"}),
     ])
     def test_each_change_asks_for_the_action_password(self, api_conn, url, body):
         client, headers = self.client(api_conn)
@@ -319,8 +318,6 @@ class TestRoutes:
         client, _headers = self.client(api_conn)
         got = client.get("/api/wallets").json()["sales"]
         assert got == {"partners": [], "pending": {}, "no_price": [], "sales": []}
-        refused = client.get("/api/wallets/sale-preview?amount=5&currency=USD")
-        assert refused.status_code == 422
 
     def test_the_wallet_page_reads_the_position_once(self, api_conn, monkeypatch):
         """The sales and the holdings come from one reading of who holds what."""

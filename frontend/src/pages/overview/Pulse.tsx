@@ -8,13 +8,13 @@ import { sumDecimals } from "../../api/partners";
 import { Panel } from "../../components/ui/Panel";
 import type { Language } from "../../i18n";
 import { formatDateTime, formatMoney, isLoss, locale } from "../../lib/format";
+import { AXIS_TICK } from "../../lib/figures";
 
 // Three lines on one axis, all dollars (the owner, 2026-12-18: lines, as charts usually are): income,
 // electricity, and the net drawn heaviest since it is the one read.
 const INCOME = "var(--gp-good)";
 const POWER = "var(--gp-edge-amber)";
 const NET = "var(--gp-accent)";
-const axisTick = { fontSize: 11, fill: "var(--gp-muted)" };
 
 interface Row { day: string; label: string; revenue: number; electricity: number; net: number; raw: OverviewData["pulse"]["days"][number] }
 
@@ -44,7 +44,7 @@ export function Pulse({ data, loading }: { data?: OverviewData; loading: boolean
     const row = active ? (payload?.[0]?.payload as Row | undefined) : undefined;
     if (!row) return null;
     return (
-      <div className="ov-tip">
+      <div className="gp-tip ov-tip">
         <div className="ov-tip-head">{date(row.day)}</div>
         <ul>
           {legend.map((s) => (
@@ -81,8 +81,8 @@ export function Pulse({ data, loading }: { data?: OverviewData; loading: boolean
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
                 <CartesianGrid vertical={false} stroke="var(--gp-grid)" />
-                <XAxis dataKey="label" tick={axisTick} tickLine={false} axisLine={false} padding={{ left: 10, right: 10 }} />
-                <YAxis tick={axisTick} tickLine={false} axisLine={false} width={52}
+                <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} padding={{ left: 10, right: 10 }} />
+                <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={52}
                   tickFormatter={(v: number) => formatMoney(String(v), lang, Number.isInteger(v) ? 0 : 2)} />
                 <ReferenceLine y={0} stroke="var(--gp-muted)" />
                 <Tooltip content={renderTooltip} cursor={{ stroke: "var(--gp-muted)", strokeDasharray: "3 3" }} isAnimationActive={false} />

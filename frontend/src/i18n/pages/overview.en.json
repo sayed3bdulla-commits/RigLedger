@@ -5,7 +5,7 @@
     "subtitle": "This month's profit, what's left of the capital, and what you've made since the start.",
     "failed": "Couldn't load the figures.",
     "hero": {
-      "label": "This month, the capital and since the start",
+      "label": "This month, capital and all-time",
       "month": "Net this month",
       "parts": "Income {{revenue}} · Electricity {{electricity}}",
       "mine": "Yours: {{value}}",
@@ -19,7 +19,7 @@
       "no_capital": "No capital recorded yet",
       "lifetime": "Made since the start",
       "since": "Since {{day}}",
-      "unassigned": "Not shared to a partner: {{value}}"
+      "unassigned": "Not assigned to a partner: {{value}}"
     },
     "kpi": {
       "label": "Income now",
@@ -74,10 +74,10 @@
       "pay": "Pay",
       "power_left": "Electricity · still to pay",
       "power_left_of": "{{project}} electricity · still to pay",
-      "unassigned": "Not shared to a partner",
+      "unassigned": "Not assigned to a partner",
       "total": "Total",
       "note_this_month": "Owed: the month's share so far, paid once it ends.",
-      "note_previous_month": "Owed: that month's due alone.",
+      "note_previous_month": "Owed: only what that month earned.",
       "note_all": "Owed: everything not yet paid since the start.",
       "empty": "No partners yet. Add a project under «Capital».",
       "price_diff": "Coin price change",
@@ -85,7 +85,10 @@
       "adjust": "On what is owed this month:",
       "adj_fee": "fees",
       "adj_late": "late changes",
-      "adj_loss": "loss carried"
+      "adj_late_hint": "Figures of an earlier month that changed after it ended, settled in this month.",
+      "adj_loss": "loss carried forward",
+      "adj_loss_hint": "An earlier month ended at a loss; it is taken from this month's profit before anything is owed.",
+      "pay_submit": "Record payment"
     },
     "months": {
       "title": "Month by month",
@@ -102,7 +105,8 @@
       "move": "Move a machine",
       "add": "Add project",
       "empty": "No projects yet.",
-      "unassigned": "In no project: {{names}}. Its earnings aren't shared out.",
+      "unassigned_one": "Not in any project: {{names}}. Its earnings aren't shared with partners.",
+      "unassigned_other": "Not in any project: {{names}}. Their earnings aren't shared with partners.",
       "empties_show": "Show empty projects ({{count}})",
       "empties_hide": "Hide empty projects",
       "missing_title": "Projects with missing figures",

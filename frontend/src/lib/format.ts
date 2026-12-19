@@ -3,11 +3,25 @@ import type { TFunction } from "i18next";
 
 import { ApiError } from "../api/client";
 import type { Language } from "../i18n";
-import { panelZone } from "./panel";
+import { currencyCode, panelZone } from "./panel";
 
-// Arabic UI, Western digits: financial figures stay unambiguous and copy-paste cleanly.
+/** The reader's English: the browser's own English (en-US, en-IN…) when it has one, else British
+ *  English. Dates and number grouping follow it; the words stay the panel's English. */
+function englishLocale(): string {
+  try {
+    const own = (typeof navigator !== "undefined" ? [...(navigator.languages ?? []), navigator.language] : [])
+      .find((l) => typeof l === "string" && /^en(-|$)/i.test(l));
+    if (own) return Intl.DateTimeFormat.supportedLocalesOf(own)[0] ?? "en-GB";
+  } catch {
+    /* an odd tag: fall through */
+  }
+  return "en-GB";
+}
+
+// Arabic UI, Western digits: financial figures stay unambiguous and copy-paste cleanly. No region:
+// the panel is for any Arabic reader.
 export function locale(lang: Language): string {
-  return lang === "ar" ? "ar-BH-u-nu-latn" : "en-GB";
+  return lang === "ar" ? "ar-u-nu-latn" : englishLocale();
 }
 
 /** A calendar day ("2026-11-17") for reading, in the panel's locale: "17 Nov 2026". */
@@ -64,13 +78,13 @@ export function formatHashrate(hashesPerSecond: string | null | undefined): stri
   return ltr(`${(value / 1000 ** step).toFixed(2)} ${units[step]}`); // in order inside Arabic text
 }
 
-/** A loss worth showing in red: at least a cent once rounded. */
 /** "2026-11" as the month's name and year in the reader's language. */
 export function monthName(month: string, lang: Language): string {
   return new Intl.DateTimeFormat(locale(lang), { month: "long", year: "numeric", timeZone: "UTC" })
     .format(new Date(`${month}-01T00:00:00Z`));
 }
 
+/** A loss worth showing in red: at least a cent once rounded. */
 export const isLoss = (value: string | null | undefined) => Number(value ?? 0) <= -0.005;
 
 /** Exact decimal string without trailing zeros ("0.100000000000000000" -> "0.1"). */
@@ -78,19 +92,15 @@ export function trimDecimal(value: string): string {
   return value.includes(".") ? value.replace(/0+$/, "").replace(/\.$/, "") : value;
 }
 
-/** Keep LTR runs (dates, codes) in order inside RTL sentences. */
 /** The energy unit: KWH in Arabic (the owner's choice of 2026-11-28), kWh in English. */
 export const kwhUnit = (lang: Language) => (lang === "ar" ? "KWH" : "kWh");
 
+/** Keep LTR runs (dates, codes) in order inside RTL sentences. */
 export const ltr = (text: string) => `⁦${text}⁩`;
 
 /** Names joined the way the reader's language joins them: "A, B and C", "A وB". */
 export function listText(items: string[], lang: Language): string {
   return new Intl.ListFormat(locale(lang), { style: "long", type: "conjunction" }).format(items);
-}
-
-export function formatPercent(value: string, lang: Language): string {
-  return `${new Intl.NumberFormat(locale(lang), { maximumFractionDigits: 6 }).format(value as unknown as number)}%`;
 }
 
 /** The person closed the action-password question: nothing was done and nothing is wrong, so
@@ -112,20 +122,53 @@ export function errorMessage(t: TFunction, err: unknown): string {
       case "project_deleted":
       case "project_archived_before":
       case "project_not_found":
+      case "busy":
+      case "sync_running":
+      case "same_as_sign_in_password":
+      case "owner_only":
         return t(`errors.${err.code}`);
-      case "too_many_attempts":
-        return t("errors.too_many_attempts", {
-          minutes: Math.max(1, Math.ceil((err.retryAfterSeconds ?? 900) / 60)),
-        });
+      case "too_many_attempts": // wrong sign-in, action or current passwords alike
+        return t("errors.too_many_attempts", { count: Math.max(1, Math.ceil((err.retryAfterSeconds ?? 900) / 60)) });
+      case "sync_too_soon": // one pass a minute
+        return t("errors.sync_too_soon", { count: Math.max(1, Math.ceil(err.retryAfterSeconds ?? 60)) });
       default:
         // 409/422 carry a human-readable reason from the server (e.g. shares not totalling 100).
         if ((err.status === 409 || err.status === 422) && err.code.includes(" ")) {
-          return t("errors.rejected", { detail: t("errors.lang") === "ar" ? arabicReason(err.code) : err.code });
+          // English reads the server's sentence, with the stored token LOCAL shown as the install's code.
+          return t("errors.rejected", { detail: t("errors.lang") === "ar" ? arabicReason(err.code) : err.code.replace(/\bLOCAL\b/g, () => currencyCode("LOCAL")) });
         }
         return t("errors.generic", { code: `${err.status} ${err.code}` });
     }
   }
   return t("errors.generic", { code: "client" });
+}
+
+/** A stored void reason in words: the codes the server writes itself ("undone" by an undo,
+ *  "fee_changed" when the fee rules replaced a fee), else the reason as the person typed it. */
+export function voidReason(reason: string | null | undefined, t: (key: string) => string): string {
+  if (reason === "undone") return t("moneyUi.reason_undone");
+  if (reason === "fee_changed") return t("moneyUi.reason_fee_changed");
+  return reason ?? "";
+}
+
+/** Today in the panel's time zone (its accounting days), `YYYY-MM-DD`: the default and the latest day
+ *  of date fields, whatever the viewer's own clock says. */
+export function todayInPanel(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: panelZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+// Arabic-Indic (٠–٩) and Persian (۰–۹) digits, as phone keyboards type them.
+const EASTERN_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
+
+/** An amount as typed, made plain before it is checked: Arabic-Indic and Persian digits become 0–9, the
+ *  Arabic decimal sign (٫) a dot, and a single comma with no dot ("0,25", a European keyboard) a dot.
+ *  Anything else (thousands separators, letters) is left for the check to refuse. */
+export function normalizeAmount(typed: string): string {
+  const ascii = typed.trim()
+    .replace(EASTERN_DIGITS, (d) => String(d.charCodeAt(0) & 0xf))
+    .replace(/\u066B/g, ".")
+    .replace(/\u066C/g, ",");
+  return !ascii.includes(".") && (ascii.match(/,/g) ?? []).length === 1 ? ascii.replace(",", ".") : ascii;
 }
 
 /** The time here as `YYYY-MM-DDTHH:mm:ss`. toISOString alone gives UTC's: yesterday, just after midnight. */

@@ -50,6 +50,8 @@ describe("rentals", () => {
     mockApi({ ...me(), ...status() });
     const view = await renderApp("/earnings");
     expect(await screen.findByText(/لم يُضبط مفتاح Clore/)).toBeInTheDocument();
+    // Straight to the platforms tab, not through the old /integrations redirect.
+    expect(screen.getByRole("link", { name: "ربط المنصات" })).toHaveAttribute("href", "/settings?tab=links");
     view.unmount();
     mockApi({ ...me(), ...status({ clore_key_set: true }) });
     await renderApp("/earnings");
@@ -88,22 +90,28 @@ describe("sections", () => {
     expect(screen.queryByRole("button", { name: "Miner-X" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: TOOLS })).toBeInTheDocument();
     for (const gone of [RENTALS, MINING]) expect(screen.queryByRole("button", { name: gone })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: "أجهزة ASIC" }));
+    await userEvent.click(screen.getByRole("radio", { name: "أجهزة ASIC" }));
     expect(await screen.findByRole("button", { name: "Miner-X" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Card rig" })).not.toBeInTheDocument();
     for (const gone of [RENTALS, MINING]) expect(screen.queryByRole("button", { name: gone })).not.toBeInTheDocument();
     const drawer = await openMachine("Miner-X");
     expect(within(drawer).queryByRole("button", { name: "إيقاف التعدين" })).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByRole("tab", { name: "كروت الشاشة" }));
+    await userEvent.click(screen.getByRole("radio", { name: "كروت الشاشة" }));
   });
 
   it("records income by hand for a machine whose pool can't be read", async () => {
-    const calls = mockApi({ ...me("admin"), ...status(), "GET /api/mining/summary": ok({ accounts: [] }), "GET /api/mining/manual": ok({ rows: [] }), "POST /api/mining/manual": ok({ id: 1 }),
+    const calls = mockApi({ ...me("admin"), ...status(), "GET /api/mining/summary": ok({ accounts: [] }), "POST /api/mining/manual": ok({ id: 1 }),
+      "GET /api/mining/manual": ok({ rows: [{ id: 3, device_id: 7, device_name: "Miner-X", day: "2026-12-02", amount: "1.5", currency: "USD", usd: "1.50000000", note: null }] }),
       "GET /api/machines": ok({ machines: [{ id: 1, device_id: 7, name: "Miner-X", ip: "x", ok: true, error: null, hashrate: "1", temp_c: null, power_w: null, fans_rpm: [], accepted: null, rejected: null, stale: null, pool: null, uptime_seconds: null, read_at: null, coin: null, address: null, balance: null, balance_usd: null, balance_at: null }] }) });
     localStorage.setItem("panel-section", "asic");
     await renderApp("/earnings");
     await expand(TOOLS);
+    // A table with its column names, the day written like every other date, a delete named by its row.
+    const table = await screen.findByRole("table", { name: "أرباح مدخلة يدويًا" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["التاريخ", "الجهاز", "المبلغ", "بالدولار", "ملاحظات", "إجراءات"]);
+    expect(within(table).getByRole("button", { name: /حذف إدخال .*2026.* للجهاز Miner-X/ })).toBeInTheDocument();
+    expect(table).not.toHaveTextContent("2026-12-02");
     await userEvent.type(await screen.findByLabelText("المبلغ"), "2.5");
     localStorage.removeItem("panel-section");
     await userEvent.click(screen.getByRole("button", { name: "إضافة" }));
@@ -111,7 +119,7 @@ describe("sections", () => {
       const post = calls.find((c) => c.method === "POST" && c.url === "/api/mining/manual");
       expect(JSON.parse(post!.body!)).toMatchObject({ device_id: 7, amount: "2.5", currency: "USD" });
     });
-    await userEvent.click(screen.getByRole("tab", { name: "كروت الشاشة" }));
+    await userEvent.click(screen.getByRole("radio", { name: "كروت الشاشة" }));
   });
 });
 
@@ -135,9 +143,8 @@ describe("a machine's mining, in its window", () => {
     expect(row).toHaveTextContent("1.00 TH/s");
     expect(row).toHaveTextContent("$0.12");
     expect(row).toHaveTextContent("0.1000 ETC");
-    await userEvent.click(within(drawer).getByRole("button", { name: /سجل الأرباح والمدفوعات/ }));
-    expect(await within(drawer).findByText(/للمطابقة فقط، ولا يُحسب مرة ثانية/)).toBeInTheDocument();
-    expect(within(await within(drawer).findByRole("table", { name: "المدفوعات إلى المحفظة" })).getByText("tx-1")).toBeInTheDocument();
+    // The earnings and payouts log is gone (the owner, 2026-12-20).
+    expect(within(drawer).queryByRole("button", { name: /سجل الأرباح والمدفوعات/ })).not.toBeInTheDocument();
   });
 
   it("reads hashrate in a person's units and says when a worker has no share yet", async () => {
@@ -199,7 +206,7 @@ describe("a machine's mining, in its window", () => {
     expect(other).toHaveTextContent("370.105845 KAS");
     expect(other).toHaveTextContent("—"); // this machine reports no power, so none is shown
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByRole("tab", { name: "كروت الشاشة" }));
+    await userEvent.click(screen.getByRole("radio", { name: "كروت الشاشة" }));
   });
 });
 
@@ -328,22 +335,20 @@ describe("the machine window on the earnings page", () => {
     ...earnings("asic", [machine({ key: "device:9", device_id: 9, name: "Miner-1", source: "mining", coin: "btc", state: "mining" })]),
   });
 
-  it("says briefly where each estimate's hashrate came from", async () => {
+  it("shows no hashrate-estimate label, even if an older server still sends one", async () => {
     mockApi({ ...routes(), "GET /api/dashboard/home?kind=gpu&days=30": ok({ ...HOME, expected_day: "45.10",
       machine_modes: { 1: "rented", 2: "mining", 3: "mining" }, machine_per_day: { 1: "3.10", 2: "21.00", 3: "23.00" },
       machine_per_day_estimate: ["2", "3"], expected_day_estimate: true,
       machine_per_day_estimate_source: { 2: { source: "reference", model: "3080", site: "Kryptex" }, 3: { source: "measured" } } }) });
     await renderApp("/earnings");
     const table = await screen.findByRole("table", { name: "أجهزتك" });
-    const row = (name: string) => within(table).getByRole("button", { name }).closest("tr")!;
-    expect(await within(row("Rig-C")).findByText("تقديري · من الهاش الفعلي")).toBeInTheDocument();
-    expect(within(row("Rig-B")).getByText("تقديري · متوسط 3080 من Kryptex")).toBeInTheDocument();
-    expect(within(row("Rig-A")).queryByText(/تقديري/)).not.toBeInTheDocument();
-    // Two sources in one sum: the strip says «تقديري» alone.
-    expect(within(screen.getByRole("region", { name: "أرقام الأرباح" })).getByText("تقديري")).toBeInTheDocument();
+    await within(table).findByRole("button", { name: "Rig-C" });
+    // Nothing is estimated from a hashrate any more (round 5): no source words, no «تقديري» for it.
+    expect(within(table).queryByText(/الهاش|تقديري/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "أرقام الأرباح" })).queryByText(/تقديري/)).not.toBeInTheDocument();
     const drawer = await openMachine("Rig-C");
-    expect(plain(within(drawer).getByText(/23\.00/).textContent)).toBe("$23.00");
-    expect(within(drawer).getByText("تقديري · من الهاش الفعلي")).toBeInTheDocument();
+    await waitFor(() => expect(plain(within(drawer).getByText(/23\.00/).textContent)).toBe("$23.00"));
+    expect(within(drawer).queryByText(/تقديري/)).not.toBeInTheDocument();
   });
 
   it("opens a machine's window from the keyboard, with only the sections that apply", async () => {
@@ -386,11 +391,14 @@ describe("the machine window on the earnings page", () => {
     expect(within(drawer).getByRole("button", { name: "رمز جديد" })).toBeInTheDocument();
     expect(within(drawer).queryByRole("heading", { name: "الإجراءات" })).not.toBeInTheDocument();
     expect(within(drawer).queryByRole("heading", { name: "سجل الجهاز" })).not.toBeInTheDocument();
-    for (const name of ["إيقاف التعدين", "تغيير عنوان المحفظة", "نقل إلى مشروع", "إضافة كرت", "صيانة", "نسخة تسعير جديدة", "أرشفة",
+    for (const name of ["إيقاف التعدين", "تغيير عنوان المحفظة", "نقل إلى مشروع", "إضافة كرت", "صيانة", "نسخة تسعير جديدة",
       "إنهاء التأجير", "تجديد رمز الوكيل", "إنشاء رمز الوكيل", "أمر جديد", "تغيير"]) {
       expect(within(drawer).queryByRole("button", { name })).not.toBeInTheDocument();
     }
     expect(calls.some((c) => c.url.startsWith("/api/devices") || c.url.startsWith("/api/project"))).toBe(false);
+    // Archiving is offered and asks once before it acts (the owner, 2026-12-20).
+    await userEvent.click(within(drawer).getByRole("button", { name: "أرشفة" }));
+    expect(within(drawer).getByText(/أرشفة Rig-A؟/)).toBeInTheDocument();
   });
 
   it("shows an ASIC's machines with its address, and nothing of cards or Clore rental", async () => {

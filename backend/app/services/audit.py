@@ -19,7 +19,7 @@ from app.models import AuditLog
 # Never written to the audit log, even if present on the entity.
 SENSITIVE_FIELDS = frozenset(
     {"password_hash", "token_hash", "csrf_token_hash", "agent_token_hash",
-     "credentials_encrypted", "enroll_code_hash"}
+     "credentials_encrypted", "enroll_code_hash", "control_password_hash"}
 )
 
 

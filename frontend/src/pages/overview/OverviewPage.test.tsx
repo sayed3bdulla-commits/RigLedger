@@ -112,7 +112,7 @@ describe("overview: the first screen", () => {
   });
 
   it("marks the pace and what it projects as an estimate when the server says so", async () => {
-    const marked = ["المعدل الحالي", "المتوقع 24 ساعة", "المتوقع 30 يوم", "الصافي المتوقع / يوم"];
+    const marked = ["المعدل الحالي", "المتوقع 24 ساعة", "المتوقع 30 يومًا", "الصافي المتوقع / يوم"];
     const est = overviewData();
     est.kpis.estimate = true;
     mockApi(pageRoutes("viewer", { "GET /api/overview?kind=gpu": ok(est) }));
@@ -215,7 +215,7 @@ describe("overview: pulse, machines and projections", () => {
     await renderApp("/");
     const box = await screen.findByRole("region", { name: "التوقعات" });
     await waitFor(() => expect(within(box).getByRole("group", { name: "المتوقع 24 ساعة" })).toHaveTextContent("$51.00"));
-    expect(within(box).getByRole("group", { name: "المتوقع 30 يوم" })).toHaveTextContent("$1,530.00");
+    expect(within(box).getByRole("group", { name: "المتوقع 30 يومًا" })).toHaveTextContent("$1,530.00");
     expect(within(box).getByRole("group", { name: "الصافي المتوقع / يوم" })).toHaveTextContent("$45.00");
     expect(within(box).getByRole("group", { name: "الصافي المتوقع / يوم" })).toHaveTextContent("بعد الكهرباء");
     const best = within(box).getByRole("group", { name: "أفضل جهاز" });

@@ -9,7 +9,7 @@ import { AMOUNT_RE, partnersApi } from "../../api/partners";
 import { FormModal, today } from "../../components/FormModal";
 import { dueText } from "../../components/InvoiceModal";
 import type { Language } from "../../i18n";
-import { errorMessage, formatMoney, monthName } from "../../lib/format";
+import { errorMessage, formatMoney, monthName, normalizeAmount } from "../../lib/format";
 import type { Section } from "../../section";
 import { n } from "./shared";
 
@@ -50,7 +50,7 @@ export function PayForm({ paying, onClose }: { paying: Paying | null; onClose: (
   const save = useMutation({
     mutationFn: () => paying!.save({
       day,
-      ...(amount === shown ? {} : { amount }),
+      ...(amount === shown ? {} : { amount: normalizeAmount(amount) }),
       ...(reference.trim() ? { reference: reference.trim() } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
     }),
@@ -63,10 +63,13 @@ export function PayForm({ paying, onClose }: { paying: Paying | null; onClose: (
     },
     onError: (e) => setError(errorMessage(t, e)),
   });
-  const bad = amount !== "" && (!AMOUNT_RE.test(amount) || n(amount) <= 0);
-  const over = !bad && paying?.partial === true && n(amount) > n(paying.due) + 0.005;
+  // Typed on a phone: Arabic digits, «٫» or a lone comma read as the plain number.
+  const plain = normalizeAmount(amount);
+  const bad = amount !== "" && (!AMOUNT_RE.test(plain) || n(plain) <= 0);
+  const over = !bad && paying?.partial === true && n(plain) > n(paying.due) + 0.005;
   return (
     <FormModal title={paying?.title ?? ""} opened={paying !== null} onClose={onClose} error={error} busy={save.isPending}
+      submitLabel={t("overviewPage.partners.pay_submit")}
       onSubmit={() => (!amount || !day ? setError(t("errors.required")) : bad || over ? undefined : save.mutate())}>
       <Text size="sm">{t(paying?.early ? "pay.due_so_far" : "pay.due")}: <b className="gp-num">{paying ? formatMoney(paying.due, lang) : ""}</b></Text>
       {paying?.note && <Text size="sm" c="dimmed">{paying.note}</Text>}

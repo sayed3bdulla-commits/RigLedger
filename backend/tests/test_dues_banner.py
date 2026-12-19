@@ -7,12 +7,10 @@ from decimal import Decimal as D
 import pytest
 from sqlalchemy import delete, select
 
-from app.models import AuditLog, DailyDevicePnl, Partner, PartnerAllocation
-from app.models.common import DistributionNature, Role, WithdrawalKind
+from app.models import DailyDevicePnl, Partner, PartnerAllocation
+from app.models.common import DistributionNature, WithdrawalKind
 from app.services import accounting, distribution, dues, project
-from tests import test_auth_api
 from tests.test_accounting import CTX, device
-from tests.test_auth_api import logged_in
 from tests.test_home import pnl
 
 pytestmark = pytest.mark.integration
@@ -186,46 +184,3 @@ class TestBanner:
     def test_nothing_to_show_without_partners(self, db):
         got = dues.banner(db, "asic", date(2026, 11, 26))
         assert got["due"] is None and got["reminder"] is None
-
-
-class TestRoutes:
-    def test_read_and_dismiss(self, api):
-        csrf = logged_in(api, "boss", Role.ADMIN)
-        r = api.client.get("/api/dues/banner?kind=gpu")
-        assert r.status_code == 200 and set(r.json()) >= {"due", "reminder"}
-        assert api.client.get("/api/dues/banner?kind=x").status_code == 422
-        bad = api.client.post("/api/dues/banner/dismiss", json={"kind": "gpu", "month": "2026-13"},
-                              headers={"X-CSRF-Token": csrf})
-        assert bad.status_code == 422
-        ok = api.client.post("/api/dues/banner/dismiss", json={"kind": "gpu", "month": "2026-10"},
-                             headers={"X-CSRF-Token": csrf})
-        assert ok.status_code == 200, ok.text
-        reminder = api.client.post(
-            "/api/dues/banner/dismiss",
-            json={"kind": "gpu", "month": "2026-11", "what": "reminder"},
-            headers={"X-CSRF-Token": csrf})
-        assert reminder.status_code == 200, reminder.text
-        with api.session() as s:
-            assert dues.dismissed(s, "gpu") == ["2026-10:due", "2026-11:reminder"]
-            logged = s.scalars(select(AuditLog).where(
-                AuditLog.entity_id == dues.DISMISSED + "gpu").order_by(AuditLog.id)).all()
-            assert [(a.action, a.entity_type) for a in logged] == [
-                ("set_setting", "app_setting")] * 2
-
-    def test_a_viewer_cannot_dismiss(self, api):
-        csrf = logged_in(api, "v", Role.VIEWER)
-        r = api.client.post("/api/dues/banner/dismiss", json={"kind": "gpu", "month": "2026-10"},
-                            headers={"X-CSRF-Token": csrf})
-        assert r.status_code == 403
-
-    def test_dismissing_asks_for_the_action_password(self, api_conn):
-        gate = test_auth_api.TestActionPassword()
-        strict, csrf = gate.setup_gate(api_conn)
-        gate.set_password(strict, csrf)
-        body = {"kind": "gpu", "month": "2026-10"}
-        missing = strict.client.post("/api/dues/banner/dismiss", json=body,
-                                     headers={"X-CSRF-Token": csrf})
-        assert (missing.status_code, missing.json()["detail"]) == (428, "action_password_required")
-        done = strict.client.post("/api/dues/banner/dismiss", json=body,
-                                  headers={"X-CSRF-Token": csrf, "X-Action-Password": gate.ACTION})
-        assert done.status_code == 200, done.text

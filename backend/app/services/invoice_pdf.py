@@ -2,16 +2,20 @@
 
 Right-to-left in Arabic: labels on the right, figures on the left. The charts are drawn as donuts
 (`solid_arc` slices with a hole), so the file needs nothing but a TTF with Arabic glyphs (see
-`exports.find_font`); a bold face and a Latin fallback are used when the system has them.
+`exports.find_font`); a bold face and fallbacks for Latin, Chinese/Japanese/Korean, Thai and
+Devanagari (`exports.add_fallbacks`) are used when the system has them, so any partner's name
+prints. The unit is "kWh" in English and "KWH" in Arabic (the panel's choice). The notes speak of
+cards on the GPU side and of machines on the ASIC side.
 """
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from app.services.exports import find_font
+from app.core.money import RoundingPolicy, quantize
+from app.services.exports import add_fallbacks, find_font
 
 BRAND = (98, 80, 214)
 BRAND_SOFT = (239, 236, 253)
@@ -35,12 +39,10 @@ BOTTOM = 287.0
 
 BOLD_SIBLINGS = (("-Regular", "-Bold"), ("tahoma", "tahomabd"), ("arial", "arialbd"),
                  ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf"))
-LATIN_FALLBACKS = ("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-                   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/arial.ttf")
 
 T = {
     "ar": {
-        "title": "فاتورة أرباح الشريك", "bhd": "{cur}", "month": "شهر {m}",
+        "title": "فاتورة أرباح الشريك", "cur": "{cur}", "month": "شهر {m}",
         "number": "رقم الفاتورة",
         "draft_no": "مسودة", "issued": "تاريخ الإصدار", "period": "الفترة",
         "period_v": "من {a} إلى {b}", "partner": "الشريك", "deleted": " (محذوف)",
@@ -63,7 +65,7 @@ T = {
         "work": "التشغيل: التأجير والتعدين", "w_rental": "تأجير", "w_mining": "تعدين",
         "w_idle": "متوقف", "days_v": "{d} يوم", "active": "أيام فيها عمل", "active_v": "{n} من {t}",
         "power": "الكهرباء", "your_kwh": "استهلاكك", "others_kwh": "باقي الشركاء",
-        "tariff": "سعرك الحالي لكل KWH", "tariff_v": "{v} {cur} لكل KWH", "fils": "({f} {sub})",
+        "tariff": "سعرك الحالي لكل KWH", "tariff_v": "{v} {cur} لكل KWH", "minor": "({f} {sub})",
         "cost": "تكلفة الكهرباء", "effective": "متوسط ما دفعته لكل KWH", "rate": "سعر الصرف",
         "rate_v": "1 {cur} = {v} دولار",
         "capital": "رأس المال", "put_in": "رأس المال المدفوع", "recovered": "المسترد",
@@ -82,11 +84,16 @@ T = {
               "يتوقف العدّاد عند توقف الكرت ويستأنف عند عودته.",
         "n2": "الكهرباء تُقسم بالتساوي على شركاء كل كرت، بسعر الكيلوواط المعتمد لكل شريك.",
         "n3": "المبالغ بالدولار الأمريكي، والكهرباء ب{cur_name} بسعر الصرف المذكور.",
+        "n3_usd": "المبالغ بالدولار الأمريكي.",
+        "n1_asic": "أيام العمل: الأيام التي كان فيها الجهاز يعدّن فعلًا حسب قراءات المنصة؛ "
+                   "يتوقف العدّاد عند توقف الجهاز ويستأنف عند عودته.",
+        "n2_asic": "الكهرباء تُقسم بالتساوي على شركاء كل جهاز، بسعر الكيلوواط المعتمد لكل شريك.",
+        "kwh": "KWH", "no_readings": "لا قراءات", "no_readings_sub": "دخل بلا قراءات تشغيل",
         "src_own": "سعرك للمشروع", "src_all": "سعرك لكل المشاريع", "src_tariff": "تعرفة اللوحة",
         "generated": "أُنشئت من لوحة التشغيل",
     },
     "en": {
-        "title": "Partner profit invoice", "bhd": "{cur}", "month": "{m}", "number": "Invoice no.",
+        "title": "Partner profit invoice", "cur": "{cur}", "month": "{m}", "number": "Invoice no.",
         "draft_no": "Draft", "issued": "Issued", "period": "Period", "period_v": "{a} to {b}",
         "partner": "Partner", "deleted": " (deleted)",
         "paid": "PAID", "paid_on": "on {d}", "open": "Not paid yet",
@@ -111,15 +118,15 @@ T = {
         "w_idle": "Stopped", "days_v": "{d} days", "active": "Days with work",
         "active_v": "{n} of {t}",
         "power": "Electricity", "your_kwh": "Yours", "others_kwh": "Other partners",
-        "tariff": "Your price per KWH now", "tariff_v": "{v} {cur} per KWH", "fils": "({f} {sub})",
-        "cost": "Electricity cost", "effective": "Average paid per KWH", "rate": "Exchange rate",
+        "tariff": "Your price per kWh now", "tariff_v": "{v} {cur} per kWh", "minor": "({f} {sub})",
+        "cost": "Electricity cost", "effective": "Average paid per kWh", "rate": "Exchange rate",
         "rate_v": "1 {cur} = {v} USD",
         "capital": "Capital", "put_in": "Capital put in", "recovered": "Recovered",
         "remaining": "Capital left", "recovered_pct": "Recovered", "days_left": "Until recovered",
         "days_left_v": "about {n} days", "done": "Fully recovered", "unknown": "not known yet",
         "avg": "Your average day",
         "by_project": "Per project", "c_project": "Project", "c_share": "Share",
-        "c_kwh": "KWH", "c_tariff": "Tariff ({cur})", "c_rental": "Rental income",
+        "c_kwh": "kWh", "c_tariff": "Tariff ({cur})", "c_rental": "Rental income",
         "c_mining": "Mining income", "c_power": "Power ({cur})", "c_days": "Days worked",
         "c_net": "Net profit",
         "exp_title": "Expenses entered in the period",
@@ -129,31 +136,53 @@ T = {
         "n1": "Days worked: the days the card was really rented or mining, from the platform's "
               "readings; the counter pauses while the card is stopped.",
         "n2": "Electricity is split equally between each card's partners, at each partner's "
-              "price per KWH.",
+              "price per kWh.",
         "n3": "Amounts in US dollars; electricity in {cur_name} at the stated rate.",
+        "n3_usd": "Amounts in US dollars.",
+        "n1_asic": "Days worked: the days the machine was really mining, from the pool's "
+                   "readings; the counter pauses while the machine is stopped.",
+        "n2_asic": "Electricity is split equally between each machine's partners, at each "
+                   "partner's price per kWh.",
+        "kwh": "kWh", "no_readings": "No readings", "no_readings_sub": "income with no readings",
         "src_own": "your project price", "src_all": "your price", "src_tariff": "panel tariff",
         "generated": "Generated by the operations panel",
     },
 }
 
 
-def _texts(lang: str) -> dict[str, str]:
-    """T[lang] with the local currency's names from the configuration (BHD by default)."""
-    from app.core.config import get_settings
+def currency_of(inv: dict[str, Any] | None = None,
+                fallback: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The local currency an invoice is in: the one it was made in (`local_currency`, kept with
+    it), else `fallback` (the panel's now), else Bahraini dinars."""
+    from app.services.local_currency import BAHRAINI_DINAR, Currency
 
-    names = get_settings().local_currency_names
+    given = (inv or {}).get("local_currency") or fallback
+    try:
+        cur = Currency(**{k: given[k] for k in Currency.__dataclass_fields__}) if given \
+            else BAHRAINI_DINAR
+    except (KeyError, TypeError):
+        cur = BAHRAINI_DINAR
+    return {**cur.fields(), "is_usd": cur.is_usd, "subunit_factor": cur.subunit_factor}
+
+
+def _texts(lang: str, currency: dict[str, Any] | None = None) -> dict[str, str]:
+    """T[lang] with the local currency's names (Bahraini dinars by default): its Arabic sign in
+    Arabic, its code in English."""
+    cur = currency or currency_of()
     ar = lang == "ar"
-    cur = names["label_ar"] if ar else names["code"]
-    sub = names["subunit_ar"] if ar else names["subunit_en"]
-    fill = {"{cur}": cur, "{cur_name}": names["name_ar"] if ar else names["name_en"],
+    sign = (cur.get("symbol_ar") or cur["code"]) if ar else cur["code"]
+    sub = (cur.get("subunit_ar") if ar else cur.get("subunit_en")) or ""
+    fill = {"{cur}": sign, "{cur_name}": cur["name_ar"] if ar else cur["name_en"],
             "{sub}": sub}
     out = {}
     for key, text in T[lang].items():
         for mark, value in fill.items():
             text = text.replace(mark, value)
         out[key] = text
-    if not sub:
-        out["fils"] = ""
+    if not sub or not cur.get("subunit_factor"):
+        out["minor"] = ""
+    if cur.get("is_usd"):
+        out["n3"] = out["n3_usd"]
     return out
 
 
@@ -166,19 +195,24 @@ def _d(v: Any) -> Decimal:
     return Decimal(str(v)) if v is not None else Decimal(0)
 
 
+def _round(v: Any, digits: int) -> Decimal:
+    """Half-up, as every page shows it (`money.cents` for two places)."""
+    return quantize(_d(v), Decimal(1).scaleb(-digits), RoundingPolicy.HALF_UP)
+
+
 def usd(v: Any, digits: int = 2) -> str:
-    x = _d(v).quantize(Decimal(1).scaleb(-digits), ROUND_HALF_UP)
+    x = _round(v, digits)
     text = f"{abs(x):,.{digits}f}"
     return f"-${text}" if x < 0 else f"${text}"
 
 
 def num(v: Any, digits: int = 2) -> str:
-    return f"{_d(v).quantize(Decimal(1).scaleb(-digits), ROUND_HALF_UP):,.{digits}f}"
+    return f"{_round(v, digits):,.{digits}f}"
 
 
 def rate_text(v: Any) -> str:
     """A price per kWh: up to 6 places, trailing zeros dropped but at least 3."""
-    text = f"{_d(v).quantize(Decimal('0.000001'), ROUND_HALF_UP):f}".rstrip("0")
+    text = f"{_round(v, 6):f}".rstrip("0")
     whole, _, frac = text.partition(".")
     return f"{whole}.{frac.ljust(3, '0')}"
 
@@ -193,24 +227,17 @@ def _bold_of(font: str) -> str | None:
 
 
 class _Doc:
-    def __init__(self, lang: str) -> None:
+    def __init__(self, lang: str, currency: dict[str, Any] | None = None) -> None:
         from fpdf import FPDF
 
         self.lang = lang
         self.rtl = lang == "ar"
-        self.t = _texts("ar" if self.rtl else "en")
+        self.t = _texts("ar" if self.rtl else "en", currency)
         pdf = FPDF(orientation="P", unit="mm", format="A4")
         font = find_font()
         pdf.add_font("main", fname=font)
         pdf.add_font("main", style="B", fname=_bold_of(font) or font)
-        fallbacks = []
-        for i, path in enumerate(LATIN_FALLBACKS):
-            if Path(path).is_file() and path != font:
-                pdf.add_font(f"latin{i}", fname=path)
-                fallbacks.append(f"latin{i}")
-                break
-        if fallbacks:
-            pdf.set_fallback_fonts(fallbacks, exact_match=False)
+        add_fallbacks(pdf, font)
         pdf.set_text_shaping(True)
         pdf.set_auto_page_break(False)
         pdf.set_margins(MARGIN, MARGIN, MARGIN)
@@ -327,21 +354,31 @@ def _status(doc: _Doc, inv: dict[str, Any]) -> tuple[str, tuple[int, int, int],
     return t["open"], WARN, WARN_SOFT, ""
 
 
-def render(inv: dict[str, Any], lang: str = "ar", remark: dict[str, Any] | None = None) -> bytes:
+def render(inv: dict[str, Any], lang: str = "ar", remark: dict[str, Any] | None = None,
+           currency: dict[str, Any] | None = None) -> bytes:
     """`inv` is an invoice as `invoice.build` makes it (or as it was saved); `remark` the owner's
-    note and pictures on it (`invoice_notes.for_pdf`)."""
-    doc = _Doc(lang)
+    note and pictures on it (`invoice_notes.for_pdf`); `currency` the panel's local currency, for
+    an invoice saved before it kept its own (`currency_of`)."""
+    money_in = currency_of(inv, currency)
+    doc = _Doc(lang, money_in)
     pdf, t = doc.pdf, doc.t
     money, power, work, rec = inv["money"], inv["electricity"], inv["work"], inv["recovery"]
-    cur = t["bhd"]
+    cur = t["cur"]
+    places = int(money_in["decimals"])
+    dollars_only = bool(money_in["is_usd"])  # the local currency is the dollar: no second figure
+    factor = money_in["subunit_factor"]
     month_label = inv["month_name"][doc.lang]
 
-    def bhd(v: Any, digits: int = 3) -> str:
-        return f"{num(v, digits)} {cur}"
+    def loc(v: Any) -> str:
+        return f"{num(v, places)} {cur}"
 
-    def in_bhd(v: Any) -> str:
-        """The same amount in dinars, after a label (inside it, so the bidi order holds)."""
-        return f"  ({bhd(v)})" if v is not None else ""
+    def has_loc(v: Any) -> bool:
+        return v is not None and not dollars_only
+
+    def in_loc(v: Any) -> str:
+        """The same amount in the local currency, after a label (inside it, so the bidi order
+        holds); nothing when the local currency is the dollar."""
+        return f"  ({loc(v)})" if has_loc(v) else ""
 
     def pct(v: Any) -> str:
         return f"{num(v, 1)}%" if v is not None else "—"
@@ -398,16 +435,21 @@ def render(inv: dict[str, Any], lang: str = "ar", remark: dict[str, Any] | None 
     # -- key figures: each one appears here and nowhere else as a headline --------------------
     gap = 4.0
     kw = (INNER - 3 * gap) / 4
+    # Income with no work seen at all (history typed in, a pool with no readings): the machines
+    # weren't stopped, the panel just has no readings for them.
+    no_readings = _d(work["worked_days"]) == 0 and _d(money["revenue_usd"]) > 0
     occ = (_d(work["rental_pct"]) + _d(work["mining_pct"])
-           if work["rental_pct"] is not None else None)
+           if work["rental_pct"] is not None and not no_readings else None)
+    kwh = t["kwh"]
     kpis = [
         (t["k_net"], usd(money["net_usd"]),
-         bhd(money["net_bhd"]) if money.get("net_bhd") is not None else "", True),
-        (t["k_days"], num(work["worked_days"], 1),
+         loc(money["net_local"]) if has_loc(money.get("net_local")) else "", True),
+        (t["k_days"], "—" if no_readings else num(work["worked_days"], 1),
+         t["no_readings_sub"] if no_readings else
          t["k_days_sub"].format(n=num(work["elapsed_days"], 1).rstrip("0").rstrip(".")), False),
         (t["k_occ"], pct(occ), "", False),
-        (t["k_power"], bhd(power["cost_bhd"]) if power["cost_bhd"] is not None else usd(
-            money["electricity_usd"]), f"{num(power['kwh'], 1)} KWH", False),
+        (t["k_power"], loc(power["cost_local"]) if has_loc(power["cost_local"]) else usd(
+            money["electricity_usd"]), f"{num(power['kwh'], 1)} {kwh}", False),
     ]
     for i, (k, v, s, hero) in enumerate(kpis):
         x = doc.col(i * (kw + gap), kw)
@@ -427,28 +469,28 @@ def render(inv: dict[str, Any], lang: str = "ar", remark: dict[str, Any] | None 
     sx, wx = doc.col(0, cw), doc.col(cw + 8, cw)
     doc.heading(sx, top, cw, t["statement"])
     bill = _d(money.get("bill_usd") or 0)
-    power_bhd = money.get("panel_electricity_bhd") if bill else money["electricity_bhd"]
+    power_local = money.get("panel_electricity_local") if bill else money["electricity_local"]
     rows: list[tuple[str, str, tuple[int, int, int] | None, bool]] = [
         (t["rental"], usd(money["rental_usd"]), None, False),
         (t["mining"], usd(money["mining_usd"]), None, False),
         (t["revenue"], usd(money["revenue_usd"]), None, True),
-        (t["fees"] + (f"  ({bhd(money['fixed_fee_bhd'])})" if money.get("fixed_fee_bhd") else ""),
+        (t["fees"] + (in_loc(money["fixed_fee_local"]) if money.get("fixed_fee_local") else ""),
          usd(-_d(money["fees_usd"])), MUTED, False),
-        (t["electricity"] + (f"  ({bhd(power_bhd)})" if power_bhd is not None else ""),
+        (t["electricity"] + in_loc(power_local),
          usd(-_d(money["electricity_usd"])), MUTED, False),
     ]
     if bill:  # a credit (the bill came in under the panel's figure) adds to their profit
         rows.append((t["bill"], usd(-bill), GOOD if bill < 0 else MUTED, False))
     rows += [
         (t["expenses"], usd(-_d(money["expenses_usd"])), MUTED, False),
-        (t["net"] + in_bhd(money.get("net_bhd")), usd(money["net_usd"]), None, True),
+        (t["net"] + in_loc(money.get("net_local")), usd(money["net_usd"]), None, True),
     ]
     for a in money["adjustments"]:
         key = {"price_diff": "price_diff", "late": "late", "loss": "loss_line",
                "moved": "moved"}[a["type"]]
         rows.append((t[key].format(m=a["month"]), usd(a["amount_usd"]), None, False))
     if money["adjustments"]:
-        rows.append((t["total"] + in_bhd(money.get("total_bhd")), usd(money["total_usd"]), None,
+        rows.append((t["total"] + in_loc(money.get("total_local")), usd(money["total_usd"]), None,
                      True))
     payments = inv.get("payments") or []
     for p in payments:
@@ -467,16 +509,15 @@ def render(inv: dict[str, Any], lang: str = "ar", remark: dict[str, Any] | None 
                          False))
         else:
             rows.append((t["paid_amount"].format(d=inv["paid"]["on"] or month_label)
-                         + in_bhd(inv["paid"].get("bhd")),
+                         + in_loc(inv["paid"].get("local")),
                          usd(inv["paid"]["usd"]), GOOD, False))
         moved = inv.get("moved")
         if moved:  # changed after it was paid: settled on a later month
             rows.append((t["moved_off" if _d(moved["usd"]) < 0 else "moved_on"].format(
                 m=moved["month_name"][doc.lang]), usd(moved["usd"]), MUTED, False))
     elif inv.get("open_usd") is not None:
-        rows.append((t["open_left"].format(d=inv.get("due_on") or "") + in_bhd(inv.get("open_bhd")),
-                     usd(inv["open_usd"]),
-                     None, True))
+        rows.append((t["open_left"].format(d=inv.get("due_on") or "")
+                     + in_loc(inv.get("open_local")), usd(inv["open_usd"]), None, True))
     y = top + 8.5
     step = 5.8 if len(rows) <= 10 else 5.0  # a long statement still fits the page
     for label_, value, color, strong in rows:
@@ -515,6 +556,7 @@ def render(inv: dict[str, Any], lang: str = "ar", remark: dict[str, Any] | None 
          usd(money["rental_usd"])),
         (SERIES[2], t["w_mining"], days(mining_d), pct(work["mining_pct"]),
          usd(money["mining_usd"])),
+        (TRACK, t["no_readings"], days(idle_d), "—", "") if no_readings else
         (TRACK, t["w_idle"], days(idle_d), pct(work["idle_pct"]), ""),
     ])
     ly = max(ly, cy + r + 2.5)
@@ -531,33 +573,34 @@ def render(inv: dict[str, Any], lang: str = "ar", remark: dict[str, Any] | None 
     mine_kwh = _d(power["kwh"])
     others = max(_d(power["project_kwh"]) - mine_kwh, Decimal(0))
     doc.donut(ring_x(sx), cy, r, r * 0.62, [(float(mine_kwh), SERIES[5]), (float(others), TRACK)],
-              num(mine_kwh, 1), "KWH")
+              num(mine_kwh, 1), kwh)
     doc.legend(legend_x(sx), top + 9, lw, [
-        (SERIES[5], t["your_kwh"], f"{num(mine_kwh, 1)} KWH", "", ""),
-        (TRACK, t["others_kwh"], f"{num(others, 1)} KWH", "", ""),
+        (SERIES[5], t["your_kwh"], f"{num(mine_kwh, 1)} {kwh}", "", ""),
+        (TRACK, t["others_kwh"], f"{num(others, 1)} {kwh}", "", ""),
     ])
-    tariff = power["tariff_bhd_per_kwh"]
+    tariff = power["tariff_local_per_kwh"]
     sources = {p["price"]["source"] for p in inv["projects"]}
     own = [p["price"] for p in inv["projects"] if p["price"]["source"] != "tariff"]
-    if own and own[0]["bhd_per_kwh"] is not None:
-        tariff = own[0]["bhd_per_kwh"]
-    tariff_line = (t["tariff_v"].format(v=rate_text(tariff)) + ("  " + t["fils"].format(
-        f=num(_d(tariff) * 1000, 1)) if t["fils"] else "")) if tariff is not None else "—"
+    if own and own[0]["local_per_kwh"] is not None:
+        tariff = own[0]["local_per_kwh"]
+    tariff_line = (t["tariff_v"].format(v=rate_text(tariff)) + ("  " + t["minor"].format(
+        f=num(_d(tariff) * factor, 1)) if t["minor"] else "")) if tariff is not None else "—"
     src = " / ".join(t[f"src_{s}"] for s in sorted(sources)) if sources else ""
     fy = doc.facts(sx, cy + r + 2.5, cw, [
         (t["tariff"] + (f" ({src})" if src else ""), tariff_line),
-        (t["effective"], t["tariff_v"].format(v=rate_text(power["effective_bhd_per_kwh"]))
-         if power["effective_bhd_per_kwh"] is not None else "—"),
-        (t["rate"], t["rate_v"].format(v=rate_text(power["bhd_usd"]))
-         if power["bhd_usd"] else "—"),
-        # BHD alone: a dollar figure inside the Arabic line would be reordered by the bidi rules;
-        # the statement has it in dollars.
+        (t["effective"], t["tariff_v"].format(v=rate_text(power["effective_local_per_kwh"]))
+         if power["effective_local_per_kwh"] is not None else "—"),
+        # No exchange rate when the local currency is the dollar.
+        *([] if dollars_only else [(t["rate"], t["rate_v"].format(
+            v=rate_text(power["local_usd"])) if power["local_usd"] else "—")]),
+        # The local currency alone: a dollar figure inside the Arabic line would be reordered by
+        # the bidi rules; the statement has it in dollars.
         # each real bill: its amount (the panel's figure is the bill less the whole gap), then
         # their part of the difference
         *[fact for b in inv.get("bills") or [] for fact in (
             (t["bill_fact"].format(a=b["from"], b=b["to"]), usd(b["bill_usd"])),
             (t["bill_share"], usd(-_d(b["gap_usd"]))))],
-        (t["cost"], bhd(power["cost_bhd"]) if power["cost_bhd"] is not None
+        (t["cost"], loc(power["cost_local"]) if has_loc(power["cost_local"])
          else usd(power["cost_usd"])),
     ], bold_last=True)
 
@@ -602,11 +645,11 @@ def render(inv: dict[str, Any], lang: str = "ar", remark: dict[str, Any] | None 
         row_cells([c for c, _ in cols], doc.y, True)
         doc.y += 6.4
         for p in inv["projects"]:
-            price = p["price"]["bhd_per_kwh"]
-            power = p.get("electricity_bhd")
+            price = p["price"]["local_per_kwh"]
+            power = p.get("electricity_local")
             row_cells([_named(p, t), pct(p["percent"]), num(p["kwh"], 1),
                        rate_text(price) if price is not None else "—",
-                       num(power, 3) if power is not None else "—",
+                       num(power, places) if power is not None else "—",
                        usd(p.get("rental_usd", 0)), usd(p.get("mining_usd", 0)),
                        num(p["worked_days"], 1), usd(p["net"])],
                       doc.y, False)
@@ -645,7 +688,8 @@ def render(inv: dict[str, Any], lang: str = "ar", remark: dict[str, Any] | None 
     doc.font(7.2 if tight else 7.6, True, INK)
     doc.text(MARGIN + 3, doc.y + (0.6 if tight else 1.2), INNER - 6, 5, t["notes"])
     doc.font(6 if tight else 6.5, False, MUTED)
-    for i, key in enumerate(("n1", "n2", "n3")):
+    side = "_asic" if inv.get("kind") == "asic" else ""
+    for i, key in enumerate((f"n1{side}", f"n2{side}", "n3")):
         doc.text(MARGIN + 3, doc.y + 5.2 + i * line_h, INNER - 6, line_h, "• " + t[key])
     pages = pdf.pages_count
     number = inv.get("number") or t["draft_no"]

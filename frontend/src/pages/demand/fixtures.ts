@@ -29,7 +29,7 @@ const platform = (name: "clore" | "vast" | "akash", median: string) => ({
   platform: name, median, low: null, high: null, listings: 4, cards: 9, kind: "market" as const, read_at: "2026-12-17T10:00:00Z",
 });
 export const RENTAL: RentalOut = {
-  collected_at: "2026-12-17T10:00:00Z", usd_per_bhd: null, bhd_as_of: null,
+  collected_at: "2026-12-17T10:00:00Z", usd_per_local: null, local_as_of: null,
   cards: [
     { key: "rtx3060", name: "RTX 3060", vram_gb: "12", group: "consumer", typical: "0.055", lowest: "0.041", lowest_platform: "vast",
       platforms: [platform("vast", "0.041"), platform("clore", "0.05")] },

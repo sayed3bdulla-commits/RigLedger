@@ -1,15 +1,6 @@
 // Mirrors backend/app/api/project.py. Decimal values travel as strings.
 import { api } from "./client";
 
-/** Where an estimate's hashrate came from (backend hashrate_estimate.label): the owner's entered
- *  figure, the machine's own learned real hashrate, or its card model's published reference (with
- *  the model and who published it). */
-export interface EstimateSource {
-  source: "entered" | "measured" | "reference";
-  model?: string | null;
-  site?: string | null;
-}
-
 export interface ProjectPartner {
   id: number; code: string; name: string; contributed_usd: string; percent: string;
   net_usd: string; estimated_usd: string; paid_out_usd: string; price_diff_usd?: string; balance_usd: string;
@@ -29,8 +20,6 @@ export interface RentalMoney {
 export interface RigNow {
   id: number; name: string; state: string; /** Last reading of a machine that has stopped reporting. */ stopped_since?: string | null; rental: RentalMoney | null; max_temp_c: string | null; rated_power_w?: number | null;
   mining_usd_per_day?: string | null; mining_basis?: EarningBasis | null; mining_days?: number | null;
-  /** Where an estimated figure's hashrate came from (mining_basis "hashrate_estimate"). */
-  mining_estimate?: EstimateSource | null;
   power_w: string | null; load_percent: string | null; hashrate?: string | null;
 }
 export interface Project {
@@ -83,7 +72,7 @@ export interface HoldingSale {
   coins: Record<string, string>; book_usd: string; proceeds_usd: string; difference_usd: string;
 }
 export interface Wallets { read_at: string | null; wallets: WalletRow[]; total_usd: string; credits: Credit[]; shares?: WalletShares; sales?: WalletSales; holdings?: Holdings }
-export type SaleCurrency = "USD" | "BHD";
+export type SaleCurrency = "USD" | "LOCAL";
 export interface SalePartner { id: number | null; name: string | null; coins: Record<string, string>; book_usd: string; proceeds_usd: string }
 export interface WalletSales {
   partners: HoldingsPartner[];
@@ -97,7 +86,7 @@ export interface WalletSales {
 export interface HistoryPoint { gpu: number; at: string; temp_c: number | null; power_w: number | null; util: number | null }
 export interface ElectricitySummary {
   month: string; days: { day: string; kwh_measured: string; kwh_estimated: string; cost_usd: string }[];
-  kwh_measured: string; kwh_estimated: string; cost_usd: string; tariff_usd_per_kwh: string | null; bhd_usd: string | null;
+  kwh_measured: string; kwh_estimated: string; cost_usd: string; tariff_usd_per_kwh: string | null; local_usd: string | null;
   now_w: string | null; projected_month_usd: string | null; overhead_w: string;
   today?: EnergyUse; yesterday?: EnergyUse; this_month?: EnergyUse; avg_kwh_per_day?: string | null; projected_month_kwh?: string | null;
   machines?: MachineUse[]; recent_days?: (EnergyUse & { day: string })[]; months?: (EnergyUse & { month: string })[];
@@ -117,9 +106,9 @@ export interface ElectricityOverview {
   /** The window these days answer (the one asked for). */
   window?: ElectricityWindow;
   today: { kwh: string; cost_usd: string };
-  month: { kwh: string; kwh_estimated: string; cost_usd: string; income_usd: string; share_pct: string | null; cost_bhd: string | null };
-  projection: { kwh: string | null; usd: string | null; bhd: string | null };
-  bhd_usd: string | null; tariff_usd_per_kwh: string | null;
+  month: { kwh: string; kwh_estimated: string; cost_usd: string; income_usd: string; share_pct: string | null; cost_local: string | null };
+  projection: { kwh: string | null; usd: string | null; local: string | null };
+  local_usd: string | null; tariff_usd_per_kwh: string | null;
   series: { key: string; name: string; index: number }[];
   daily: { day: string; kwh: Record<string, string>; cost: Record<string, string> }[];
   period_totals: { kwh: Record<string, string>; cost: Record<string, string> };
@@ -136,7 +125,7 @@ export interface ElectricityOverview {
   bill_due_usd: string;
   bills?: ElectricityBill[];
 }
-export type BillCurrency = "USD" | "BHD";
+export type BillCurrency = "USD" | "LOCAL";
 export interface BillPartnerChoice { id: number; name: string; percent: string }
 /** A project's real electricity bill (spec 2026-11-27, Part 3). A voided one has no gap. */
 export interface ElectricityBill {
@@ -152,8 +141,6 @@ export interface BillPreview {
   bill_usd: string; panel_usd: string; gap_usd: string;
   partners: { partner_id: number; name: string | null; percent: string; gap_usd: string; /** First put money in after the period. */ joined_after?: boolean }[];
 }
-export interface MarketCoin { code: string; usd: string; change_24h: string | null; as_of: string | null; stale: boolean }
-export interface FxLatest { base: string; rate: string; as_of: string; source: string }
 
 export const projectApi = {
   overview: (kind: "gpu" | "asic" = "gpu") => api<Overview>(`/api/projects?kind=${kind}`),
@@ -169,8 +156,6 @@ export const projectApi = {
   archived: (kind: "gpu" | "asic" = "gpu") => api<{ kind: "gpu" | "asic"; archived: true; projects: Project[] }>(`/api/projects?kind=${kind}&archived=1`),
   moveDevice: (projectId: number, deviceId: number, fromDay: string) =>
     api<Overview>(`/api/projects/${projectId}/move-device`, { method: "POST", body: { device_id: deviceId, from_day: fromDay } }),
-  setMiningEstimate: (deviceId: number, usdPerDay: string) =>
-    api(`/api/devices/${deviceId}/mining-estimate`, { method: "PUT", body: { usd_per_day: usdPerDay } }),
   wallets: (kind?: "gpu" | "asic") => api<Wallets>(kind ? `/api/wallets?kind=${kind}` : "/api/wallets"),
   setSaleAmount: (id: number, amount: string, currency: SaleCurrency) =>
     api(`/api/wallets/sales/${id}/amount`, { method: "POST", body: { amount, currency } }),
@@ -188,6 +173,4 @@ export const projectApi = {
   enterBill: (body: BillInput) => api<{ id: number }>("/api/electricity-bills", { method: "POST", body }),
   voidBill: (id: number, reason: string) => api(`/api/electricity-bills/${id}/void`, { method: "POST", body: { reason } }),
   setOverhead: (watts: number) => api("/api/electricity/overhead", { method: "PUT", body: { watts } }),
-  fxLatest: () => api<FxLatest[]>("/api/fx/latest"),
-  market: () => api<{ coins: MarketCoin[]; source: string }>("/api/market"),
 };

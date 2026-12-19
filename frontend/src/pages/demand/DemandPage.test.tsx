@@ -142,6 +142,22 @@ describe("GPU demand page", () => {
     expect(screen.queryByRole("group", { name: "متوسط Salad" })).not.toBeInTheDocument();
   });
 
+  it("says the cards' figures couldn't be read rather than calling the power unknown", async () => {
+    mockApi(routes({ "GET /api/gpu-market": () => ({ status: 500, body: { detail: "boom" } }) }));
+    await renderApp("/market");
+    await ready();
+    expect(await screen.findByText("تعذّرت قراءة قدرة الكروت وسعر الكهرباء، فالصافي غير معروف الآن.")).toBeInTheDocument();
+    expect(screen.queryByText(/لا تُعرف قدرة هذا الكرت/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
+  });
+
+  it("names the latest demand tier in the chart's accessible name", async () => {
+    mockApi(routes());
+    await renderApp("/market");
+    await ready();
+    expect(await screen.findByRole("img", { name: /آخر طلب \d+\/100، (مرتفع|متوسط|منخفض)\.$/ })).toBeInTheDocument();
+  });
+
   it("opens the card named in the address", async () => {
     mockApi(routes());
     await renderApp(`/market?gpu=${encodeURIComponent(M4090.name)}`);

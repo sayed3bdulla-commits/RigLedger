@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import httpx
@@ -68,3 +69,14 @@ def _parse(resp: httpx.Response) -> tuple[int, Any]:
         return resp.status_code, resp.json()
     except ValueError as exc:
         raise IntegrationError("bad_response", f"HTTP {resp.status_code}, invalid JSON") from exc
+
+
+def parse_decimal(value: Any) -> Decimal | None:
+    """A number from a platform's JSON, exactly (through its text, so 0.1 stays 0.1); None for a
+    missing value, a boolean or anything that isn't a number."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None

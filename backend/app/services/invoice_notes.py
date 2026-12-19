@@ -28,7 +28,9 @@ ACTION = "annotate"
 TEXT_MAX = 2000
 MAX_IMAGES = 12  # on one note
 MAX_UPLOAD = 7 * 1024 * 1024  # what arrives; the page shrinks it before sending
-MAX_PIXELS = 60_000_000  # a picture bigger than this is refused before it is decoded
+# A picture bigger than this is refused before it is decoded: about 100 MB once decoded to RGBA,
+# so two uploads at once stay well inside the API's memory. The page sends at most 2000 px a side.
+MAX_PIXELS = 25_000_000
 LONG_SIDE, QUALITY = 1600, 78
 THUMB_SIDE, THUMB_QUALITY = 256, 70
 PDF_SIDE, PDF_QUALITY = 1200, 78

@@ -1,4 +1,4 @@
-"""Daily per-device P&L (GPU.md §5, §6, §11).
+"""Daily per-device P&L: what each machine earned, spent on power and expenses, each day.
 
 For one accounting day and device:
 - Rental hours: union of the device's rental intervals clipped to the day (overlapping or
@@ -21,7 +21,9 @@ For one accounting day and device:
 - Salad (services/salad.py): on a Salad machine's days its busy hours (its own readings) are rental
   hours; Salad's records count on that machine only, never shared by `rental_share`.
 - Expenses: that day's expenses allocated by their rule (device_only / equal_per_device /
-  by_device_cost / custom). shared_pool expenses go to the pool asset (distribution.py).
+  by_device_cost / custom). shared_pool expenses go to the pool asset (distribution.py). A machine
+  named by an expense on a day it isn't in service (archived, not commissioned yet) still pays it:
+  it gets that day's row; the side-wide splits count only the machines in service.
 The result is upserted on (device_id, day), so recomputing is idempotent.
 """
 
@@ -55,6 +57,7 @@ from app.models import (
     Device,
     DeviceStatusSnapshot,
     Expense,
+    FxRate,
     Rental,
     RevenueRecord,
     TelemetryReading,
@@ -199,6 +202,11 @@ def allocate_expenses(db: Session, day: date, devices: list[Device]
             raw = (exp.allocation_detail or {}).get("device_weights", {})
             weights = {int(k): Decimal(str(v)) for k, v in raw.items()}
         weights = {k: v for k, v in weights.items() if v > 0}
+        if exp.allocation in (ExpenseAllocation.DEVICE_ONLY, ExpenseAllocation.CUSTOM):
+            # A machine named here may be out of service that day: it still pays its part
+            # (compute_day gives it the day's row). Only one that no longer exists is left out.
+            known = set(db.scalars(select(Device.id).where(Device.id.in_(list(weights) or [-1]))))
+            weights = {k: v for k, v in weights.items() if k in known}
         if not weights:
             continue  # nothing to charge (e.g. no active devices); visible in reports later
         parts = allocate(_q(exp.amount_usd), weights, quantum=STORE_QUANTUM)
@@ -273,7 +281,9 @@ def _typical_watts(db: Session, device: Device, until: datetime) -> Decimal | No
     ).group_by(TelemetryReading.gpu_index)).all()
     if not per_card:
         return None
-    if device.device_type is DeviceType.ASIC:
+    # The computer's own draw is counted once, on the host, as on the measured path: a card split
+    # off into its own machine adds none.
+    if device.device_type is DeviceType.ASIC or device.host_device_id is not None:
         return sum(per_card, ZERO)
     try:
         overhead = Decimal(str(cfg_service.setting_at(db, "system_overhead_watts", until)))
@@ -437,8 +447,13 @@ def compute_device_day(db: Session, device: Device, ctx: DayContext) -> DailyDev
             fraction *= share  # its part of a rental of the whole computer
         if fraction == 0:
             continue
-        if rec.usd_net_amount is not None:
-            usd_rate = divide(rec.usd_net_amount, rec.net_amount) if rec.net_amount else Decimal(1)
+        fx = (db.get(FxRate, rec.fx_rate_id)
+              if rec.usd_net_amount is not None and not rec.net_amount and rec.fx_rate_id
+              else None)
+        if rec.usd_net_amount is not None and rec.net_amount:
+            usd_rate = divide(rec.usd_net_amount, rec.net_amount)
+        elif fx is not None:
+            usd_rate = fx.rate  # net 0 (the fee took it all) says nothing of the rate: its own does
         else:
             conv = cfg_service.to_usd(db, Decimal(1), rec.currency, rec.period_end)
             if conv is None:
@@ -587,13 +602,35 @@ def make_day_context(db: Session, day: date, now: datetime | None = None) -> Day
     probe = datetime.combine(day, datetime.min.time()).replace(tzinfo=now.tzinfo)
     config = cfg_service.accounting_config(db, probe)
     start, end = accounting_day_bounds(day, config.timezone, config.day_start_hour)
+    # The day after the timezone or day start changed starts where the last day under the old
+    # setting ended, so no hours are lost or counted twice.
+    try:
+        before = cfg_service.accounting_config(db, probe - timedelta(days=1))
+    except KeyError:  # the first day of the books
+        before = config
+    if (before.timezone, before.day_start_hour) != (config.timezone, config.day_start_hour):
+        prev_end = accounting_day_bounds(day - timedelta(days=1), before.timezone,
+                                         before.day_start_hour)[1]
+        if prev_end < end:
+            start = prev_end
     return DayContext(day=day, start=start, end=end, now=now, config=config)
 
 
-def compute_day(db: Session, day: date, now: datetime | None = None) -> list[DailyDevicePnl]:
-    ctx = make_day_context(db, day, now)
+def compute_day(db: Session, day: date, now: datetime | None = None,
+                ctx: DayContext | None = None) -> list[DailyDevicePnl]:
+    ctx = ctx or make_day_context(db, day, now)
     devices = devices_active_on(db, day, ctx.start)
     ctx.expense_shares, ctx.expense_trace = allocate_expenses(db, day, devices)
+    # An expense named on a machine that isn't in service that day (archived, or not commissioned
+    # yet) is still that machine's: it gets the day's row, so its owners pay it, as their invoice
+    # lists it. It takes no part of the side-wide splits, which count the machines in service. A
+    # row it already has that day is recomputed too, so a voided expense comes off it.
+    active = {d.id for d in devices}
+    had = set(db.scalars(select(DailyDevicePnl.device_id).where(DailyDevicePnl.day == day)))
+    extra = sorted((set(ctx.expense_shares) | had) - active)
+    if extra:
+        devices = devices + list(db.scalars(select(Device).where(Device.id.in_(extra))
+                                            .order_by(Device.id)))
     rows = [compute_device_day(db, d, ctx) for d in devices]
     db.flush()
     return rows

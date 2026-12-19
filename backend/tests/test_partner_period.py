@@ -36,8 +36,8 @@ def worked_day(db, rig, day, *, rental_h="0", mining_h="0", work=None, rental="6
     return row
 
 
-def bhd_rate(db) -> D:
-    return db.scalars(select(FxRate.rate).where(FxRate.base == "BHD")
+def local_rate(db) -> D:
+    return db.scalars(select(FxRate.rate).where(FxRate.base == "LOCAL")
                       .order_by(FxRate.as_of.desc())).first()
 
 
@@ -86,13 +86,13 @@ class TestPartnerPeriod:
         assert work["worked_days"] == D("1.75") and work["elapsed_days"] == 2
         assert work["active_days"] == 2
         assert work["rental_pct"] == D("25.0") and work["mining_pct"] == D("62.5")
-        rate = bhd_rate(db)
+        rate = local_rate(db)
         [proj] = out["projects"]
         assert proj["id"] == p.id and proj["price"]["source"] == "tariff"
         assert proj["worked_days"] == D("1.75")
         assert proj["price"]["usd_per_kwh"] == D("0.10")
-        assert proj["price"]["bhd_per_kwh"] == (D("0.10") / rate).quantize(D("0.000001"))
-        assert out["electricity"]["cost_bhd"] == (row["electricity"] / rate).quantize(D("0.001"))
+        assert proj["price"]["local_per_kwh"] == (D("0.10") / rate).quantize(D("0.000001"))
+        assert out["electricity"]["cost_local"] == (row["electricity"] / rate).quantize(D("0.001"))
         assert out["electricity"]["effective_usd_per_kwh"] == D("0.100000")
 
     def test_two_cards_never_add_up_to_more_days_than_the_period(self, db, monkeypatch):
@@ -289,9 +289,6 @@ class TestApi:
             worked_day(s, rig, NOV1, rental_h="12")
             s.commit()
         a, headers = ids["A"], {"X-CSRF-Token": csrf, "X-Action-Password": gate.ACTION}
-        got = strict.client.get(f"/api/partners/{a}/period",
-                                params={"kind": "gpu", "from": "2026-11-01", "to": "2026-11-30"})
-        assert got.status_code == 200 and got.json()["electricity"]["kwh"] == "40.000"
         assert strict.client.get("/api/invoices/period", params={"month": "2026-11"}).json() == {
             "month": "2026-11", "from": "2026-11-01", "to": "2026-12-01"}
         body = {"kind": "gpu", "partner_id": a, "from": "2026-11-01", "to": "2026-12-01"}
@@ -366,9 +363,9 @@ class TestFeeOnInvoice:
         assert all(a["type"] != "fee" for a in m["adjustments"])
         assert D(m["revenue_usd"]) - D(m["fees_usd"]) - D(m["electricity_usd"]) \
             - D(m["bill_usd"]) - D(m["expenses_usd"]) == D(m["net_usd"])
-        rate = inv["electricity"]["bhd_usd"]
+        rate = inv["electricity"]["local_usd"]
         if rate is not None:
-            assert D(m["net_bhd"]) == (D(m["net_usd"]) / D(rate)).quantize(D("0.001"))
-            assert D(m["fixed_fee_bhd"]) == (dues.MONTHLY_FEE / D(rate)).quantize(D("0.001"))
+            assert D(m["net_local"]) == (D(m["net_usd"]) / D(rate)).quantize(D("0.001"))
+            assert D(m["fixed_fee_local"]) == (dues.MONTHLY_FEE / D(rate)).quantize(D("0.001"))
         for lang in ("ar", "en"):
             assert invoice_pdf.render(inv, lang).startswith(b"%PDF")

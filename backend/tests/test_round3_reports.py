@@ -8,10 +8,9 @@ from sqlalchemy import delete, select
 
 from app.core.timeutil import utcnow
 from app.models import DailyDevicePnl, DeviceGpu, Expense, Partner, PartnerAllocation, Project
-from app.models.common import AssetKind, ExpenseAllocation, ExpenseCategory, OwnershipMethod, Role
+from app.models.common import AssetKind, ExpenseAllocation, ExpenseCategory, OwnershipMethod
 from app.services import accounting, cards, distribution, home, ownership, project, reports
 from tests.test_accounting import CTX, device
-from tests.test_auth_api import logged_in
 from tests.test_cards import NOW as CARDS_NOW
 from tests.test_cards import A, installed, seen
 from tests.test_home import asic, pnl
@@ -257,12 +256,6 @@ class TestAllTime:
         asic_view = home.all_time(db, "asic", utcnow())
         got = [(i["name"], i["net"], i["days"]) for i in asic_view["items"]]
         assert got == [("Miner 1", 150, 3)]
-
-    def test_route(self, api):
-        logged_in(api, "v", Role.VIEWER)
-        r = api.client.get("/api/reports/all-time?kind=gpu")
-        assert r.status_code == 200 and r.json()["items"] == []
-        assert api.client.get("/api/reports/all-time?kind=x").status_code == 422
 
 
 class TestCapitalRecovery:

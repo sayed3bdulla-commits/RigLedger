@@ -29,6 +29,7 @@ from app.api import (
 )
 from app.api.deps import SAFE_METHODS
 from app.core.config import Settings, get_settings
+from app.core.security import HashingBusyError
 
 REQUEST_ID_RE = re.compile(r"[A-Za-z0-9-]{8,64}")
 
@@ -79,12 +80,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def request_id(request: Request, call_next) -> Response:  # noqa: ANN001
-        incoming = request.headers.get("x-request-id", "")
-        rid = incoming if REQUEST_ID_RE.fullmatch(incoming) else uuid.uuid4().hex
+        """The request id is always made here: it goes into the audit log and is the key "undo"
+        groups an action's rows by, so a client must never choose it. An id the client sent is
+        kept apart (`client_request_id`, echoed as X-Client-Request-ID) for matching up logs."""
+        rid = uuid.uuid4().hex
         request.state.request_id = rid
+        incoming = request.headers.get("x-request-id", "")
+        client_rid = incoming if REQUEST_ID_RE.fullmatch(incoming) else None
+        request.state.client_request_id = client_rid
         response = await call_next(request)
         response.headers["X-Request-ID"] = rid
+        if client_rid:
+            response.headers["X-Client-Request-ID"] = client_rid
         return response
+
+    @app.exception_handler(HashingBusyError)
+    async def hashing_busy(_request: Request, _exc: HashingBusyError) -> Response:
+        return JSONResponse(status_code=503, content={"detail": "busy"},
+                            headers={"Retry-After": "5"})
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next) -> Response:  # noqa: ANN001

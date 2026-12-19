@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { projectApi, type Overview, type Project } from "../../api/project";
 import { DECIMAL_RE } from "../../components/FormModal";
-import { errorMessage, trimDecimal } from "../../lib/format";
+import { errorMessage, normalizeAmount, trimDecimal } from "../../lib/format";
 import type { Section } from "../../section";
 import { n, percentText } from "./shared";
 
@@ -58,7 +58,9 @@ export function ProjectForm({ opened, project, overview, section, onClose }: {
   // leaves the project, as the server reads a partner left off the list). A new line counts once
   // anything is typed in it.
   const used = lines.filter((l) => (l.known ? l.inProject || l.amount.trim() !== "" : l.name.trim() !== "" || l.amount !== ""));
-  const total = used.reduce((sum, l) => sum + n(l.amount), 0);
+  // Typed on a phone: Arabic digits, «٫» or a lone comma read as the plain number.
+  const amountOf = (l: Line) => normalizeAmount(l.amount);
+  const total = used.reduce((sum, l) => sum + n(amountOf(l)), 0);
   const ids = (kind: string) => picked.filter((p) => p.startsWith(`${kind}:`)).map((p) => Number(p.split(":")[1]));
   const knownNames = overview.partners.map((p) => p.name);
   const otherName = (id: number | null) => overview.projects.find((p) => p.id === id)?.name;
@@ -67,7 +69,7 @@ export function ProjectForm({ opened, project, overview, section, onClose }: {
   const save = useMutation({
     mutationFn: () => projectApi.saveProject(project?.id ?? null, {
       name: name.trim(),
-      partners: used.map((l) => ({ partner_id: l.partner_id, name: l.name.trim(), amount_usd: l.amount || "0" })),
+      partners: used.map((l) => ({ partner_id: l.partner_id, name: l.name.trim(), amount_usd: amountOf(l) || "0" })),
       device_ids: ids("device"), card_ids: ids("card"), kind: section,
     }),
     onSuccess: () => {
@@ -80,7 +82,7 @@ export function ProjectForm({ opened, project, overview, section, onClose }: {
   const submit = () => {
     if (!name.trim()) return setError(t("project.need_name"));
     if (!used.length || used.some((l) => !l.name.trim())) return setError(t("project.need_names"));
-    if (used.some((l) => l.amount && !DECIMAL_RE.test(l.amount))) return setError(t("common.invalid_amount"));
+    if (used.some((l) => l.amount && !DECIMAL_RE.test(amountOf(l)))) return setError(t("common.invalid_amount"));
     if (total <= 0) return setError(t("project.need_amount"));
     setError(null);
     return save.mutate();
@@ -96,7 +98,7 @@ export function ProjectForm({ opened, project, overview, section, onClose }: {
           <div role="group" aria-labelledby="ov-form-amounts" className="ov-form-lines">
             <Text id="ov-form-amounts" size="sm" fw={600}>{t("overviewPage.form.amounts")}</Text>
             {lines.map((l) => {
-              const share = total > 0 && n(l.amount) > 0 ? percentText((n(l.amount) / total) * 100) : "";
+              const share = total > 0 && n(amountOf(l)) > 0 ? percentText((n(amountOf(l)) / total) * 100) : "";
               return (
                 <div key={l.key} className="ov-form-line">
                   {l.known ? <span className="ov-form-name" dir="auto">{l.name}</span> : (

@@ -15,7 +15,6 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.money import ZERO
-from app.core.timeutil import utcnow
 from app.models import (
     DailyDevicePnl,
     Partner,
@@ -25,7 +24,7 @@ from app.models import (
     Project,
 )
 from app.models.common import DistributionNature
-from app.services import accounting, distribution, dues, partner_price, project
+from app.services import accounting, distribution, dues, local_currency, partner_price, project
 from app.services import settings as cfg_service
 
 DAILY_DAYS = 30
@@ -84,11 +83,10 @@ def _electricity(db: Session, partner_id: int, kind: str, assets: set[int],
         per_project.append({"id": p["id"], "name": p["name"],
                             "price": _price(db, partner_id, row, today), "applies": source})
     tariff = cfg_service.tariff_on(db, today, kind)
-    bhd = cfg_service.fx_rate_at(db, "BHD", "USD", utcnow())
     return {"price": _price(db, partner_id, partner_price.row_on(db, partner_id, today), today),
             "projects": per_project,
             "tariff_usd_per_kwh": tariff.usd_per_kwh if tariff else None,
-            "bhd_usd": bhd.rate if bhd else None,
+            "local_usd": local_currency.usd_per_unit(db),
             "history": partner_price.history(db, partner_id),
             "saved_usd": partner_price.saved_usd(db, partner_id, assets)}
 

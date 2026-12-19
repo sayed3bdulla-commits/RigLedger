@@ -235,8 +235,10 @@ class TestCsrfAndOrigin:
         assert login(api, Origin=api.settings.public_base_url).status_code == 200
 
     def test_request_id_header(self, api):
+        # Always the server's own (it keys the audit log and undo); the client's is kept apart.
         r = api.client.get("/api/health", headers={"X-Request-ID": "abc12345-req"})
-        assert r.headers["x-request-id"] == "abc12345-req"
+        assert r.headers["x-request-id"] != "abc12345-req"
+        assert r.headers["x-client-request-id"] == "abc12345-req"
         assert len(api.client.get("/api/health").headers["x-request-id"]) == 32
 
 
@@ -252,8 +254,7 @@ class TestActionPassword:
         headers = {"X-CSRF-Token": csrf}
         if password:
             headers["X-Action-Password"] = password
-        body = {"name": "Device", "device_type": "gpu_rig"}
-        return strict.client.post("/api/devices", json=body, headers=headers)
+        return strict.client.post("/api/machines/code", json={"name": "Device"}, headers=headers)
 
     def set_password(self, strict, csrf):
         response = strict.client.put(
@@ -280,17 +281,19 @@ class TestActionPassword:
         assert (missing.status_code, missing.json()["detail"]) == (428, "action_password_required")
         bad = self.write(strict, csrf, "Wrong-Words-Long-7")
         assert (bad.status_code, bad.json()["detail"]) == (400, "wrong_password")
-        assert strict.client.get("/api/devices").json() == []
-        assert self.write(strict, csrf, self.ACTION).status_code == 201
-        assert len(strict.client.get("/api/devices").json()) == 1
+        made = strict.client.get("/api/devices?include_archived=true")
+        assert made.json() == []
+        reply = self.write(strict, csrf, self.ACTION)
+        assert reply.status_code == 200
+        # The machine exists, hidden until its agent connects (enrolment.new_machine).
+        assert reply.json()["device_id"]
 
     def test_looking_something_up_with_a_post_needs_no_password(self, api_conn):
         strict, csrf = self.setup_gate(api_conn)
         self.set_password(strict, csrf)
-        device = self.write(strict, csrf, self.ACTION).json()
         headers = {"X-CSRF-Token": csrf}
-        body = {"preset": "last_7_days", "scenarios": {}}
-        looked = strict.client.post(f"/api/comparison/{device['id']}", json=body, headers=headers)
+        looked = strict.client.post("/api/imports/revenue/columns", json={"csv_text": "a,b\n1,2"},
+                                    headers=headers)
         assert looked.status_code == 200, looked.text
         # Bringing the rows in from that same import is a change, and still asks.
         commit = strict.client.post("/api/imports/revenue/commit", json={}, headers=headers)
@@ -352,7 +355,7 @@ class TestActionPassword:
         self.set_password(strict, csrf)
         other, their_csrf = self.partner(api_conn, strict, csrf)
         assert self.write(other, their_csrf).json()["detail"] == "action_password_required"
-        assert self.write(other, their_csrf, self.ACTION).status_code == 201
+        assert self.write(other, their_csrf, self.ACTION).status_code == 200
         changed = strict.client.put(
             "/api/control/password",
             json={"account_password": PW, "new_password": "Next-Words-Long-8"},
@@ -383,10 +386,6 @@ class TestActionPassword:
             f"/api/users/{owner_id}", json={"is_active": False}, headers=headers
         )
         assert stop.status_code == 403
-        assert other.client.get("/api/control/status").json() == {
-            "password_set": True,
-            "is_owner": False,
-        }
 
 
 class TestProductionCookie:

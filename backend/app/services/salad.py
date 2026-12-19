@@ -64,7 +64,6 @@ from app.integrations import salad as salad_api
 from app.integrations.base import make_client
 from app.models import (
     AppSetting,
-    DailyDevicePnl,
     Device,
     DeviceGpu,
     DevicePlatformLink,
@@ -767,18 +766,11 @@ def refresh_guarded(db: Session, now: datetime) -> date | None:
     return found
 
 
-def estimate_since_last(db: Session, kind: str) -> Decimal:
-    """The estimate (USD) of one side's Salad machines since the last entry covering each."""
-    ids = distribution.kind_device_ids(db, kind)
-    return _estimate_total(db, ids)
-
-
-def _estimate_total(db: Session, device_ids: Iterable[int] | None = None) -> Decimal:
+def _estimate_total(db: Session) -> Decimal:
+    """The estimate (USD) of the Salad machines since the last entry covering each."""
     query = select(func.coalesce(func.sum(RevenueRecord.usd_net_amount), 0)).where(
         RevenueRecord.platform_id == platform_id(db),
         RevenueRecord.source_record_id.like(f"{ESTIMATE}%"))
-    if device_ids is not None:
-        query = query.where(RevenueRecord.device_id.in_(list(device_ids) or [-1]))
     return Decimal(db.scalar(query) or 0)
 
 
@@ -792,17 +784,6 @@ def _lock(db: Session) -> None:
 
 def _days(first: date, last: date) -> list[date]:
     return [first + timedelta(days=i) for i in range((last - first).days + 1)]
-
-
-def _first_book_day(db: Session) -> date | None:
-    return db.scalar(select(func.min(DailyDevicePnl.day)))
-
-
-def _before_books(db: Session, day: date) -> bool:
-    """Recomputing a day before the books start would give every machine empty days there, which
-    move the start of every figure counted "from the beginning"."""
-    first = _first_book_day(db)
-    return first is not None and day < first
 
 
 def _after_change(db: Session, ctx: AuditContext, lo: datetime, now: datetime,
@@ -844,8 +825,8 @@ def add_machine(db: Session, ctx: AuditContext, device_id: int, from_day: date,
         raise SaladError("from_day_in_future")
     if device.commissioned_on is not None and from_day < device.commissioned_on:
         raise SaladError("before_commissioned")
-    if _before_books(db, from_day):
-        raise SaladError("before_the_books")
+    # A day before the books start them earlier (SIM-02): the history typed in for the days before
+    # the agent's first reading counts like any other (`_after_change` works them out).
     if any(link.active_to is None or link.active_to >= from_day
            for link in _links(db, [device_id])):
         raise SaladError("already_salad_machine", 409)
@@ -975,8 +956,6 @@ def add_entry(db: Session, ctx: AuditContext, lifetime_usd: Any, at: datetime | 
             raise SaladError("start_day_only_first")
         if start_day > clock.day_of(at):
             raise SaladError("start_day_after_at")
-        if _before_books(db, start_day):
-            raise SaladError("before_the_books")
     if prev is None and nxt is not None and nxt.start_day is not None:
         raise SaladError("before_first_entry")
     account(db, create=True)

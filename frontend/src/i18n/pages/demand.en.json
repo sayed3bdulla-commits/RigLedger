@@ -41,7 +41,8 @@
       "tip_demand": "Demand: {{pct}} · {{tier}}",
       "short": "The record starts at the first reading the panel kept.",
       "empty": "No readings kept for this period.",
-      "aria": "Demand and earnings an hour for {{name}}, readings: {{count}}"
+      "aria": "Demand and earnings an hour for {{name}}, readings: {{count}}",
+      "aria_latest": "Latest demand {{pct}}, {{tier}}."
     },
     "best": {
       "title": "Best option for this card",
@@ -57,6 +58,7 @@
       "before": "before: {{amount}}",
       "power": "Electricity {{amount}} a day: {{watts}} W × {{price}}",
       "no_power": "This card's power or the electricity price isn't known, so the net isn't either.",
+      "cards_failed": "The cards' power and the electricity price couldn't be read, so the net isn't known now.",
       "all_lose": "Every option loses after electricity."
     }
   }

@@ -695,3 +695,39 @@ class TestLegacyCards:
         assert weights == {f"asset:{machine.id}": 1}
         # Its share has owners, so the machine is not earning for nobody.
         assert rig.id not in project._earning_for_nobody(db, "gpu")  # noqa: SLF001
+
+
+class TestCardPlacedWithHistory:
+    def test_putting_its_card_in_a_project_covers_the_machines_earlier_days(self, db):
+        """SIM-01: the machine has days on the books from before the panel first saw its card
+        (history typed in); putting the card in a project gives those days to it too, as a move
+        from the machine's first day would, instead of leaving them to no partner."""
+        from tests.test_home import pnl
+
+        rig = device(db, name="Rig")
+        cards.detect(db, CTX, rig, [seen(0, A)], NOW)
+        [card] = installed(db, rig)
+        seen_on = card.installed_on
+        first = seen_on - timedelta(days=10)
+        for back in (10, 5):
+            pnl(db, rig, seen_on - timedelta(days=back), mining="4")
+        p = project.save_project(db, CTX, None, "Mine", [{"name": "X", "amount_usd": "1"}],
+                                 [], [card.id])
+        assert installed(db, rig)[0].installed_on == first
+        for day in (first, seen_on - timedelta(days=5), seen_on):
+            assert TestMove.owner_on(None, db, rig, day) == p.id
+
+    def test_days_held_by_another_project_stay_there(self, db):
+        from tests.test_home import pnl
+
+        rig = device(db, name="Rig")
+        old = project.save_project(db, CTX, None, "Whole", [{"name": "X", "amount_usd": "1"}],
+                                   [rig.id], [])
+        cards.detect(db, CTX, rig, [seen(0, A)], NOW)
+        [card] = installed(db, rig)
+        seen_on = card.installed_on
+        pnl(db, rig, seen_on - timedelta(days=3), mining="4")
+        project.save_project(db, CTX, None, "Mine", [{"name": "Y", "amount_usd": "1"}],
+                             [], [card.id])
+        assert installed(db, rig)[0].installed_on == seen_on
+        assert TestMove.owner_on(None, db, rig, seen_on - timedelta(days=3)) == old.id

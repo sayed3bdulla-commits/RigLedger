@@ -27,7 +27,8 @@ export function LoginPage() {
   const location = useLocation();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [remember, setRemember] = useState(true);
+  // Off unless ticked: its own hint says to leave it off on a device others use.
+  const [remember, setRemember] = useState(false);
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -88,7 +89,7 @@ export function LoginPage() {
               value={username}
               onChange={(e) => setUsername(e.currentTarget.value)}
               error={touched && !username.trim() ? t("errors.required") : undefined}
-              dir="ltr"
+              dir="auto" /* usernames may be in any language */
               autoFocus
             />
             <PasswordInput

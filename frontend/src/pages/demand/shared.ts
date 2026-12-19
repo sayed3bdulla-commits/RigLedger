@@ -13,9 +13,13 @@ export const RANGE_MS: Record<DemandRange, number> = { "24h": DAY, "7d": 7 * DAY
 /** Up to 30 days the panel keeps a reading an hour; longer ranges come one point a day. */
 export const isDaily = (r: DemandRange) => r === "180d" || r === "365d";
 
-/** The KPI edge and the bar colour of a demand tier. */
+/** The KPI edge and the bar colour of a demand tier. The bar colours keep 3:1 against the panel (the
+ *  darker amber of warning text, not the light KPI edge), and "low" is hatched as well, so the tier
+ *  never rests on colour alone. */
 export const TIER_ACCENT: Record<DemandTier, "green" | "amber" | "red"> = { high: "green", mid: "amber", low: "red" };
-export const TIER_COLOR: Record<DemandTier, string> = { high: "var(--gp-good)", mid: "var(--gp-edge-amber)", low: "var(--gp-bad)" };
+export const TIER_COLOR: Record<DemandTier, string> = { high: "var(--gp-good)", mid: "var(--gp-warn)", low: "var(--gp-bad)" };
+/** The SVG pattern that hatches a "low" bar (drawn once by the chart). */
+export const LOW_PATTERN = "dm-low-hatch";
 
 /** «مرتفع / متوسط / منخفض»; a dash for a tier Salad didn't give (or a new one the panel doesn't know). */
 export const tierWord = (t: TFunction, tier: DemandTier | null | undefined) =>

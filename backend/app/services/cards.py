@@ -20,7 +20,6 @@ Projects are then given to new cards by project.sync_ownership.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -34,8 +33,6 @@ from app.services import accounting, audit, card_names
 from app.services.audit import AuditContext
 
 MISSING_AFTER = timedelta(hours=24)
-RENAME_AFTER = timedelta(hours=1)
-AUTO_NAME = re.compile(r"^\d+x \S")
 NAME_NOISE = ("NVIDIA ", "GeForce ")
 
 

@@ -3,13 +3,14 @@ import { useComputedColorScheme } from "@mantine/core";
 export type Scheme = "light" | "dark";
 
 /** Card or machine colours in a fixed order. Assign by ascending asset id within a section,
- *  never by rank, so a card keeps its colour on every chart. */
-const PALETTES: Record<Scheme, readonly string[]> = {
-  light: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"],
+ *  never by rank, so a card keeps its colour on every chart. The same values are the --series-* CSS
+ *  variables in styles.css (series.test.ts keeps the two equal); light ones are 3:1 or more on white. */
+export const PALETTES: Record<Scheme, readonly string[]> = {
+  light: ["#2a78d6", "#eb6834", "#179a6b", "#c48600", "#d65f8c", "#008300", "#6250d6", "#e34948"],
   dark: ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c", "#9085e9", "#e66767"],
 };
 /** The ninth series on folds into "Other". */
-const OTHER: Record<Scheme, string> = { light: "#9aa1b1", dark: "#6b7389" };
+export const OTHER: Record<Scheme, string> = { light: "#848b9e", dark: "#6b7389" };
 
 export const SERIES_SLOTS = PALETTES.light.length;
 

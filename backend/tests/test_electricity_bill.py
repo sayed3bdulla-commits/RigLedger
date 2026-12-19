@@ -116,21 +116,21 @@ class TestGap:
         assert sum(parts, D(0)) == D("0.00000001")
         assert sorted(parts) == [D(0), D(0), D("0.00000001")]
 
-    def test_bhd_is_turned_into_usd_at_the_stored_rate(self, db, monkeypatch):
+    def test_local_is_turned_into_usd_at_the_stored_rate(self, db, monkeypatch):
         p, _rig, ids = world(db)
-        db.execute(delete(FxRate).where(FxRate.base == "BHD"))
-        db.add(FxRate(base="BHD", quote="USD", rate=D("2.65"), source="test",
+        db.execute(delete(FxRate).where(FxRate.base == "LOCAL"))
+        db.add(FxRate(base="LOCAL", quote="USD", rate=D("2.65"), source="test",
                       as_of=datetime(2026, 11, 1, tzinfo=UTC)))
         db.flush()
-        bill = enter(db, monkeypatch, p, ids, "8", "BHD")
+        bill = enter(db, monkeypatch, p, ids, "8", "LOCAL")
         assert bill.amount_usd == D("21.2")
         assert sum((r["bill"] for r in realized(db, DAY1).values()), D(0)) == D("5.2")
 
-    def test_bhd_with_no_rate_is_refused(self, db, monkeypatch):
+    def test_local_with_no_rate_is_refused(self, db, monkeypatch):
         p, _rig, ids = world(db)
-        db.execute(delete(FxRate).where(FxRate.base == "BHD"))
+        db.execute(delete(FxRate).where(FxRate.base == "LOCAL"))
         with pytest.raises(electricity_bill.BillError):
-            enter(db, monkeypatch, p, ids, "8", "BHD")
+            enter(db, monkeypatch, p, ids, "8", "LOCAL")
 
     def test_preview_matches_what_is_saved(self, db, monkeypatch):
         p, _rig, ids = world(db)

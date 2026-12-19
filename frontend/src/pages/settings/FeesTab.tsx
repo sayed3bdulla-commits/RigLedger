@@ -8,7 +8,7 @@ import { partnersApi, type FeeMode, type FeeRule, type FeeRules } from "../../ap
 import { useAuth } from "../../auth/AuthProvider";
 import { Panel } from "../../components/ui/Panel";
 import type { Language } from "../../i18n";
-import { formatMoney, monthName } from "../../lib/format";
+import { formatMoney, monthName, normalizeAmount } from "../../lib/format";
 import { useSection } from "../../section";
 import { ErrorAlert } from "../../components/ui/ErrorAlert";
 
@@ -114,7 +114,7 @@ function FeeForm({ data, section, onClose }: { data: FeeRules; section: "gpu" | 
             {mode !== "none" && (
               <TextInput aria-label={t(mode === "fixed" ? "fees.value_fixed" : "fees.value_percent")} value={value} w={140} dir="ltr" inputMode="decimal"
                 rightSection={<Text size="xs" c="dimmed">{mode === "fixed" ? "USD" : "%"}</Text>}
-                error={bad(mode, value) ? t("fees.bad_value") : undefined} onChange={(e) => setValue(e.currentTarget.value.trim())} />
+                error={bad(mode, value) ? t("fees.bad_value") : undefined} onChange={(e) => setValue(normalizeAmount(e.currentTarget.value))} />
             )}
           </Group>
         </div>
@@ -137,7 +137,7 @@ function FeeForm({ data, section, onClose }: { data: FeeRules; section: "gpu" | 
                         <TextInput aria-label={t("fees.own_value_of", { name: p.name })} size="xs" w={110} dir="ltr" inputMode="decimal" value={o.value}
                           rightSection={<Text size="xs" c="dimmed">{o.mode === "fixed" ? "USD" : "%"}</Text>}
                           error={bad(o.mode, o.value) ? " " : undefined}
-                          onChange={(e) => setOwn({ ...own, [p.id]: { ...o, value: e.currentTarget.value.trim() } })} />
+                          onChange={(e) => setOwn({ ...own, [p.id]: { ...o, value: normalizeAmount(e.currentTarget.value) } })} />
                       )}
                     </Table.Td>
                   </Table.Tr>

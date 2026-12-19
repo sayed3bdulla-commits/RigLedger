@@ -12,7 +12,7 @@ import { DECIMAL_RE, FormModal, optional, today } from "../../components/FormMod
 import { Panel } from "../../components/ui/Panel";
 import { StatusDot } from "../../components/ui/StatusDot";
 import type { Language } from "../../i18n";
-import { errorMessage, formatCost, formatDateTime, formatDay, formatMoney, localNow } from "../../lib/format";
+import { errorMessage, formatCost, formatDateTime, formatDay, formatMoney, localNow, normalizeAmount, voidReason } from "../../lib/format";
 import { useSection } from "../../section";
 import { ErrorAlert } from "../../components/ui/ErrorAlert";
 
@@ -130,11 +130,11 @@ function Machines({ machines, onEnd, onRemove }: {
               <Table.Td><span className="gp-num">{m.rate_per_hour === null ? "—" : formatMoney(m.rate_per_hour, lang, 3)}</span></Table.Td>
               {onEnd && (
                 <Table.Td ta="end">
-                  <Button size="compact-xs" variant="subtle" color="bad" aria-label={t("saladUi.end_title", { name: m.name })} onClick={() => onEnd(m)}>
+                  <Button size="compact-sm" variant="subtle" color="bad" aria-label={t("saladUi.end_title", { name: m.name })} onClick={() => onEnd(m)}>
                     {t("saladUi.end")}
                   </Button>
                   {onRemove && (
-                    <Button size="compact-xs" variant="subtle" color="gray" aria-label={t("saladUi.remove_title", { name: m.name })} onClick={() => onRemove(m)}>
+                    <Button size="compact-sm" variant="subtle" color="gray" aria-label={t("saladUi.remove_title", { name: m.name })} onClick={() => onRemove(m)}>
                       {t("saladUi.remove")}
                     </Button>
                   )}
@@ -153,7 +153,7 @@ function Entries({ entries, onVoid }: { entries: SaladEntry[]; onVoid?: (e: Sala
   const { t, i18n } = useTranslation();
   const lang = i18n.language as Language;
   const earned = (e: SaladEntry) => {
-    if (e.voided_at) return t("saladUi.voided", { reason: e.void_reason ?? "" });
+    if (e.voided_at) return t("saladUi.voided", { reason: voidReason(e.void_reason, t) });
     return isStart(e) ? t("saladUi.start_point") : <span className="gp-num">{formatCost(e.earned_usd ?? "0", lang)}</span>;
   };
   return (
@@ -178,7 +178,7 @@ function Entries({ entries, onVoid }: { entries: SaladEntry[]; onVoid?: (e: Sala
               {onVoid && (
                 <Table.Td ta="end">
                   {!e.voided_at && (
-                    <Button size="compact-xs" variant="subtle" color="bad" onClick={() => onVoid(e)}
+                    <Button size="compact-sm" variant="subtle" color="bad" onClick={() => onVoid(e)}
                       aria-label={t("saladUi.void_title", { amount: formatMoney(e.lifetime_usd, lang) })}>{t("saladUi.void")}</Button>
                   )}
                 </Table.Td>
@@ -219,7 +219,7 @@ function EndMachine({ machine, onClose }: { machine: SaladMachine; onClose: () =
   const save = useChange(() => saladApi.endMachine(machine.device_id, day), onClose);
   return (
     <FormModal title={t("saladUi.end_title", { name: machine.name })} opened onClose={onClose} busy={save.isPending}
-      error={save.error ? refusal(t, save.error) : null} onSubmit={() => { if (day) save.mutate(); }}>
+      error={save.error ? refusal(t, save.error) : null} submitLabel={t("saladUi.end_submit")} onSubmit={() => { if (day) save.mutate(); }}>
       <TextInput type="date" label={t("saladUi.to_day")} value={day} min={machine.since} max={today()} dir="ltr"
         onChange={(e) => setDay(e.currentTarget.value)} error={day ? undefined : t("common.required")} />
     </FormModal>
@@ -249,10 +249,11 @@ const FIELD: Record<string, Field> = {
 };
 const ALL = "all";
 
-/** "$1,234.50" as Salad writes it is 1234.50; a lone comma ("12,5") stays, and is refused. */
+/** "$1,234.50" as Salad writes it is 1234.50 (thousands groups first); then Arabic digits and a lone
+ *  decimal comma ("12,5") are read as elsewhere. */
 const plainAmount = (text: string) => {
   const v = text.trim().replace(/^\$\s*/, "");
-  return /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(v) ? v.replace(/,/g, "") : v;
+  return normalizeAmount(/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(v) ? v.replace(/,/g, "") : v);
 };
 
 /** What an entry may be for, besides the whole account: the machines on Salad, then the stopped ones,
@@ -326,7 +327,7 @@ function VoidEntry({ entry, onClose, onDone }: { entry: SaladEntry; onClose: () 
   const save = useChange(() => saladApi.voidEntry(entry.id, reason.trim()), onDone);
   return (
     <FormModal title={t("saladUi.void_title", { amount: formatMoney(entry.lifetime_usd, i18n.language as Language) })} opened onClose={onClose}
-      busy={save.isPending} error={save.error ? refusal(t, save.error) : null}
+      busy={save.isPending} error={save.error ? refusal(t, save.error) : null} submitLabel={t("saladUi.void_submit")} cancelLabel={t("saladUi.keep")}
       onSubmit={() => (reason.trim() ? save.mutate() : setMissing(true))}>
       <TextInput label={t("common.reason")} value={reason} maxLength={500} data-autofocus onChange={(e) => setReason(e.currentTarget.value)}
         error={missing && !reason.trim() ? t("common.required") : undefined} />

@@ -74,7 +74,7 @@ export function MachinePicker({ machines, value, onChange }: {
               <li key={m.key} className="earn-chip">
                 <span className="gp-swatch" style={{ background: m.color }} aria-hidden />
                 <span className="earn-chip-name">{m.name}</span>
-                <CloseButton size="xs" aria-label={t("earningsPage.scope.remove", { name: m.name })} onClick={() => toggle(m.key, false)} />
+                <CloseButton size="md" aria-label={t("earningsPage.scope.remove", { name: m.name })} onClick={() => toggle(m.key, false)} />
               </li>
             ))}
           </ul>

@@ -1,4 +1,4 @@
-"""Daily / monthly profit reports and day drill-down (GPU.md §10).
+"""The daily profit report (one row per accounting day, for the exports) and a day's drill-down.
 
 Reports read the stored accounting results (`daily_device_pnl`, `partner_allocations`) —
 they never recompute. Every day of the requested range appears, including days with no
@@ -29,7 +29,7 @@ from app.models import (
     PartnerAllocation,
     Project,
 )
-from app.models.common import AssetKind, DeviceType, DistributionNature, ExpenseAllocation
+from app.models.common import AssetKind, DistributionNature, ExpenseAllocation
 from app.services import card_names, coin_value, distribution
 from app.services import settings as cfg
 
@@ -435,14 +435,9 @@ def _machine_rows(db: Session, pnl_rows: list[DailyDevicePnl],
             card = namer.rows_of[key.split("|")[0]][-1]
         device = namer.devices.get(m["device_id"])
         if card is not None:
-            name, (model, brand, edition) = namer.card_name(card), namer.facts(card)
-            edit = {"card_id": card.id, "device_id": card.device_id}
+            name = namer.card_name(card)
         else:
             name = namer.machine_name(device) if device is not None else f"#{m['device_id']}"
-            gpu = device is not None and device.device_type is DeviceType.GPU_RIG
-            model = namer.machine_model(device) if gpu else None
-            brand, edition = (device.manufacturer, device.edition) if gpu else (None, None)
-            edit = {"device_id": device.id} if gpu else None
         project_id = asset.project_id if asset else None
         income = (m["rental_revenue_actual"] + m["mining_revenue_actual"]
                   + m["mining_revenue_unconfirmed"])
@@ -454,8 +449,6 @@ def _machine_rows(db: Session, pnl_rows: list[DailyDevicePnl],
             "project": project_names.get(project_id) if project_id else None, "income": income,
             "net_per_day": (m["net_profit_actual"] / m["days"]).quantize(STORE_QUANTUM),
             "electricity_pct": electricity_pct(m["electricity_cost"], income),
-            # What the edition mark needs: the card (or card-less machine) and what it knows.
-            "edition_of": edit, "model": model, "brand": brand, "edition": edition,
         })
     return out
 
@@ -483,45 +476,6 @@ def _by_project(db: Session, start: date, end: date, project_id: int | None,
     return [{"partner_id": pid, "project_id": proj, "project": name, "percent": percent,
              "net_usd": net + change.get((pid, proj), ZERO)}
             for pid, proj, name, percent, net in db.execute(query)]
-
-
-def monthly_rows(report: dict[str, Any], whole_first_month: bool = False) -> list[dict[str, Any]]:
-    """The day rows added up per month, each with its net against the month before it. A month the
-    period cuts at its start is not a fair comparison, so the month after it gets no change; with
-    `whole_first_month` (the "all" preset) the period starts where the data starts, so it counts."""
-    months: dict[str, dict[str, Any]] = {}
-    for r in report["rows"]:
-        key = r["day"].strftime("%Y-%m")
-        m = months.setdefault(key, {"month": key, "days": 0, "days_not_computed": 0,
-                                    **{k: ZERO for k in MONEY_COLUMNS + QUANTITY_COLUMNS},
-                                    "partners": defaultdict(lambda: ZERO)})
-        m["days"] += 1
-        m["days_not_computed"] += 0 if r["computed"] else 1
-        for k in MONEY_COLUMNS + QUANTITY_COLUMNS:
-            m[k] += r[k]
-        for pid, v in r["partners"].items():
-            m["partners"][pid] += v
-    out: list[dict[str, Any]] = []
-    previous: dict[str, Any] | None = None
-    start = report.get("from")
-    for m in months.values():
-        cut = (previous is not None and not whole_first_month and start is not None
-               and start > date.fromisoformat(f"{previous['month']}-01"))
-        out.append({**m, "partners": dict(m["partners"]), **_change(m, None if cut else previous)})
-        previous = m
-    return out
-
-
-def _change(month: dict[str, Any], previous: dict[str, Any] | None) -> dict[str, Any]:
-    """Net against the month before it in the report. None when there is no such month or it has
-    no results at all; the percentage is of the previous net's size (so it reads right after a
-    loss) and None when that net was zero."""
-    if previous is None or previous["days_not_computed"] == previous["days"]:
-        return {"previous_net": None, "change": None, "change_pct": None}
-    before = previous["net_profit_actual"]
-    change = month["net_profit_actual"] - before
-    pct = (change * 100 / abs(before)).quantize(PCT_QUANTUM) if before != 0 else None
-    return {"previous_net": before, "change": change, "change_pct": pct}
 
 
 def day_detail(db: Session, day: date, kind: str | None = None) -> dict[str, Any]:

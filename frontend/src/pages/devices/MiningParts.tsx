@@ -1,4 +1,4 @@
-import { Accordion, ActionIcon, Alert, Badge, Button, Code, Group, Select, SimpleGrid, Stack, Table, Text, TextInput, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Code, Group, Select, Stack, Table, Text, TextInput, Title, Tooltip, VisuallyHidden } from "@mantine/core";
 import { IconCheck, IconCopy } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -6,15 +6,15 @@ import { useTranslation } from "react-i18next";
 
 import { intApi, type MiningAccount } from "../../api/integrations";
 import { useAuth } from "../../auth/AuthProvider";
-import { DECIMAL_RE } from "../../components/FormModal";
+import { DECIMAL_RE, today as panelToday } from "../../components/FormModal";
 import type { Section } from "../../section";
 import { PerDayLine, useEarnings } from "./DailyEarnings";
 import type { Language } from "../../i18n";
-import { currencyCode } from "../../lib/panel";
-import { errorMessage, formatCost, formatDateTime, formatHashrate, formatMoney, localNow, ltr, trimDecimal } from "../../lib/format";
+import { currencyCode, localIsUsd } from "../../lib/panel";
+import { errorMessage, formatCost, formatDateTime, formatDay, formatHashrate, formatMoney, ltr, normalizeAmount, trimDecimal } from "../../lib/format";
+import { REFRESH_MS } from "../../lib/figures";
 
 const num = { fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } as const;
-const REFRESH_MS = 60_000;
 const coin = (v: string | number | undefined, c: string) => (v === undefined ? "—" : ltr(`${trimDecimal(String(v))} ${c}`));
 const shortCoin = (v: string | number | undefined, c: string) => (v === undefined ? "—" : ltr(`${Number(v).toFixed(4)} ${c}`));
 
@@ -103,6 +103,7 @@ function Machines({ accounts, deviceId }: { accounts: MiningAccount[]; deviceId:
         </Table>
       </Table.ScrollContainer>
       {list.filter((m) => m.error).map((m) => <Alert key={m.id} color="bad" variant="light">{m.name}: {m.error}</Alert>)}
+      {earnings.error && <Alert color="bad" variant="light" role="alert">{t("machinesUi.earnings_failed", { reason: errorMessage(t, earnings.error) })}</Alert>}
       <Text size="xs" c="dimmed">{t("mining.machines_note")}</Text>
     </Stack>
   );
@@ -117,7 +118,7 @@ export function ManualIncomeBlock({ pooled }: { pooled: Array<number | null> }) 
   const machines = useQuery({ queryKey: ["int", "machines"], queryFn: intApi.machines, refetchInterval: REFRESH_MS });
   const rows = useQuery({ queryKey: ["int", "manual-income"], queryFn: intApi.manualIncome });
   const eligible = (machines.data?.machines ?? []).filter((m) => !m.address && !pooled.includes(m.device_id));
-  const today = localNow().slice(0, 10);
+  const today = panelToday();
   const [device, setDevice] = useState<string | null>(null);
   const [day, setDay] = useState(today);
   const [amount, setAmount] = useState("");
@@ -127,27 +128,28 @@ export function ManualIncomeBlock({ pooled }: { pooled: Array<number | null> }) 
   const chosen = device ?? (eligible[0] ? String(eligible[0].device_id) : null);
   const done = () => { void qc.invalidateQueries(); };
   const add = useMutation({
-    mutationFn: () => intApi.addManualIncome({ device_id: Number(chosen), day, amount, currency, ...(note.trim() ? { note: note.trim() } : {}) }),
+    mutationFn: () => intApi.addManualIncome({ device_id: Number(chosen), day, amount: normalizeAmount(amount), currency, ...(note.trim() ? { note: note.trim() } : {}) }),
     onSuccess: () => { setAmount(""); setNote(""); done(); },
   });
   const remove = useMutation({ mutationFn: intApi.deleteManualIncome, onSuccess: done });
   if (!eligible.length && !rows.data?.rows.length) return null;
   const submit = () => {
-    const ok = DECIMAL_RE.test(amount) && Number(amount) > 0;
+    const plain = normalizeAmount(amount);
+    const ok = DECIMAL_RE.test(plain) && Number(plain) > 0;
     setBad(!ok);
     if (ok && chosen) add.mutate();
   };
   return (
     <Stack gap="xs">
       <Title order={2}>{t("mining.manual_title")}</Title>
-      <Text size="sm" c="dimmed">{t("mining.manual_intro")}</Text>
+      <Text size="sm" c="dimmed">{t("machinesUi.manual_intro")}</Text>
       {can("edit_operations") && eligible.length > 0 && (
         <form onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
           <Group align="flex-start" gap="sm" wrap="wrap">
             {eligible.length > 1 && <Select label={t("mining.machine")} w={170} allowDeselect={false} value={chosen} onChange={setDevice} data={eligible.map((m) => ({ value: String(m.device_id), label: m.name }))} />}
             <TextInput type="date" label={t("common.date")} value={day} max={today} dir="ltr" onChange={(e) => setDay(e.currentTarget.value)} />
             <TextInput label={t("mining.manual_amount")} w={150} dir="ltr" inputMode="decimal" value={amount} error={bad ? t("common.invalid_amount") : undefined} onChange={(e) => setAmount(e.currentTarget.value.trim())} />
-            <Select label={t("mining.manual_currency")} w={110} allowDeselect={false} value={currency} onChange={(v) => setCurrency(v ?? "USD")} data={["USD", "BHD", "BCH", "BSV"].map((c) => ({ value: c, label: currencyCode(c) }))} />
+            <Select label={t("mining.manual_currency")} w={110} allowDeselect={false} value={currency} onChange={(v) => setCurrency(v ?? "USD")} data={(localIsUsd() ? ["USD", "BCH", "BSV"] : ["USD", "LOCAL", "BCH", "BSV"]).map((c) => ({ value: c, label: currencyCode(c) }))} />
             <TextInput label={t("common.notes")} w={220} value={note} maxLength={500} onChange={(e) => setNote(e.currentTarget.value)} />
             <Button type="submit" mt={25} loading={add.isPending} disabled={!amount}>{t("mining.manual_add")}</Button>
           </Group>
@@ -157,15 +159,26 @@ export function ManualIncomeBlock({ pooled }: { pooled: Array<number | null> }) 
       {!!rows.data?.rows.length && (
         <Table.ScrollContainer minWidth={520}>
           <Table verticalSpacing="xs" aria-label={t("mining.manual_title")}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t("common.date")}</Table.Th>
+                <Table.Th>{t("mining.machine")}</Table.Th>
+                <Table.Th>{t("mining.manual_amount")}</Table.Th>
+                <Table.Th>{t("machinesUi.col_usd")}</Table.Th>
+                <Table.Th>{t("common.notes")}</Table.Th>
+                {can("edit_operations") && <Table.Th><VisuallyHidden>{t("machinesUi.col_actions")}</VisuallyHidden></Table.Th>}
+              </Table.Tr>
+            </Table.Thead>
             <Table.Tbody>
               {rows.data.rows.map((r) => (
                 <Table.Tr key={r.id}>
-                  <Table.Td style={num}>{ltr(r.day)}</Table.Td>
+                  <Table.Td style={num}>{formatDay(r.day, lang)}</Table.Td>
                   <Table.Td>{r.device_name}</Table.Td>
-                  <Table.Td style={num}>{ltr(`${trimDecimal(r.amount)} ${r.currency}`)}</Table.Td>
+                  <Table.Td style={num}>{ltr(`${trimDecimal(r.amount)} ${currencyCode(r.currency)}`)}</Table.Td>
                   <Table.Td style={num} fw={700}>{r.usd ? formatMoney(r.usd, lang) : "—"}</Table.Td>
                   <Table.Td><Text size="sm" c="dimmed">{r.note}</Text></Table.Td>
-                  {can("edit_operations") && <Table.Td ta="end"><Button size="compact-xs" variant="subtle" color="bad" loading={remove.isPending} onClick={() => remove.mutate(r.id)}>{t("common.delete")}</Button></Table.Td>}
+                  {can("edit_operations") && <Table.Td ta="end"><Button size="compact-sm" variant="subtle" color="bad" loading={remove.isPending && remove.variables === r.id}
+                    aria-label={t("machinesUi.delete_of", { day: formatDay(r.day, lang), machine: r.device_name })} onClick={() => remove.mutate(r.id)}>{t("common.delete")}</Button></Table.Td>}
                 </Table.Tr>
               ))}
             </Table.Tbody>
@@ -200,7 +213,7 @@ function AddressLine({ address }: { address: string }) {
       <Group gap={2} wrap="nowrap" mt={2}>
         <Text size="xs" c="dimmed" ff="monospace" dir="ltr" title={address} aria-label={`${t("mining.address")}: ${address}`}>{short}</Text>
         <Tooltip label={copied === "ok" ? t("mining.address_copied") : t("mining.copy_address")} withArrow>
-          <ActionIcon size="sm" variant="subtle" color={copied === "ok" ? "good" : "gray"} aria-label={t("mining.copy_address")} onClick={() => void copy()}>
+          <ActionIcon size="md" variant="subtle" color={copied === "ok" ? "good" : "gray"} aria-label={t("mining.copy_address")} onClick={() => void copy()}>
             {copied === "ok" ? <IconCheck size={14} /> : <IconCopy size={14} />}
           </ActionIcon>
         </Tooltip>
@@ -285,57 +298,6 @@ function AccountRows({ a }: { a: MiningAccount }) {
   );
 }
 
-function History({ a }: { a: MiningAccount }) {
-  const { t, i18n } = useTranslation();
-  const lang = i18n.language as Language;
-  const name = a.workers.map((w) => w.name).join("، ") || a.label;
-  return (
-    <Accordion.Item value={String(a.id)}>
-      <Accordion.Control>{t("mining.history")}: {name}</Accordion.Control>
-      <Accordion.Panel>
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl">
-          <Stack gap="xs">
-            <Title order={3}>{t("mining.rewards")}</Title>
-            <Text size="xs" c="dimmed">{t("mining.rewards_note")}</Text>
-            {a.rewards.length === 0 ? <Text size="sm">{t("mining.no_rewards")}</Text> : (
-              <Table aria-label={t("mining.rewards")}>
-                <Table.Tbody>
-                  {a.rewards.map((r) => (
-                    <Table.Tr key={r.day}>
-                      <Table.Td style={num}>{ltr(r.day)}</Table.Td>
-                      <Table.Td style={num}>{coin(r.amount, a.coin)}</Table.Td>
-                      <Table.Td style={num}>{r.usd ? formatMoney(r.usd, lang) : t("mining.no_price")}</Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            )}
-          </Stack>
-          <Stack gap="xs">
-            <Title order={3}>{t("mining.payouts")}</Title>
-            <Text size="xs" c="dimmed">{t("mining.payouts_note")}</Text>
-            {a.payouts.length === 0 ? <Text size="sm">{t("mining.no_payouts")}</Text> : (
-              <Table.ScrollContainer minWidth={420}>
-                <Table aria-label={t("mining.payouts")}>
-                  <Table.Tbody>
-                    {a.payouts.map((p) => (
-                      <Table.Tr key={p.id}>
-                        <Table.Td style={num}>{formatDateTime(p.paid_at, lang)}</Table.Td>
-                        <Table.Td style={num}>{coin(p.amount, p.coin)}</Table.Td>
-                        <Table.Td dir="ltr"><Text size="xs" c="dimmed" truncate maw={160}>{p.txid}</Text></Table.Td>
-                      </Table.Tr>
-                    ))}
-                  </Table.Tbody>
-                </Table>
-              </Table.ScrollContainer>
-            )}
-          </Stack>
-        </SimpleGrid>
-      </Accordion.Panel>
-    </Accordion.Item>
-  );
-}
-
 /** One machine's mining, for its drawer: what the machine reports on the network (ASIC), its pool
  *  workers, today, the balance, and its rewards and payouts. Null when it mines nowhere we read. */
 export function MachineMining({ deviceId, section }: { deviceId: number; section: Section }) {
@@ -361,11 +323,6 @@ export function MachineMining({ deviceId, section }: { deviceId: number; section
             <Table.Tbody>{mine.map((a) => <AccountRows key={a.id} a={a} />)}</Table.Tbody>
           </Table>
         </Table.ScrollContainer>
-      )}
-      {mine.length > 0 && (
-        <Accordion variant="default" chevronPosition="left">
-          {mine.map((a) => <History key={a.id} a={a} />)}
-        </Accordion>
       )}
     </Stack>
   );

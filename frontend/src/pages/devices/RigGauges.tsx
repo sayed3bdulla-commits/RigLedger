@@ -1,4 +1,4 @@
-import { Group, SegmentedControl, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Alert, Group, SegmentedControl, SimpleGrid, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -6,7 +6,14 @@ import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "rec
 
 import type { GpuNow } from "../../api/integrations";
 import { projectApi } from "../../api/project";
-import { formatHashrate, trimDecimal } from "../../lib/format";
+import type { Language } from "../../i18n";
+import { errorMessage, formatHashrate, locale, trimDecimal } from "../../lib/format";
+import { panelZone } from "../../lib/panel";
+
+/** The axis time of a reading: the panel's locale and time zone, like every other time it shows. */
+export function historyTime(lang: Language, week: boolean): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(locale(lang), { hour: "2-digit", minute: "2-digit", timeZone: panelZone(), ...(week ? { weekday: "short" } : {}) });
+}
 
 const TEMP_MIN = 30;
 const TEMP_MAX = 100;
@@ -73,8 +80,9 @@ export function RigHistory({ deviceId }: { deviceId: number }) {
     refetchInterval: 120_000,
   });
   const points = q.data?.points ?? [];
+  if (q.error) return <Alert color="bad" variant="light" role="alert">{t("machinesUi.history_failed", { reason: errorMessage(t, q.error) })}</Alert>;
   if (points.length < 2) return null;
-  const time = new Intl.DateTimeFormat(i18n.language === "ar" ? "ar-BH-u-nu-latn" : "en-GB", { hour: "2-digit", minute: "2-digit", ...(hours === "168" ? { weekday: "short" } : {}) });
+  const time = historyTime(i18n.language as Language, hours === "168");
   const slots = new Map<string, { label: string; temp: number; power: number }>();
   for (const p of points) {
     const s = slots.get(p.at) ?? { label: time.format(new Date(p.at)), temp: 0, power: 0 };
@@ -83,7 +91,8 @@ export function RigHistory({ deviceId }: { deviceId: number }) {
     slots.set(p.at, s);
   }
   const data = [...slots.values()];
-  const tip = { contentStyle: { background: "var(--mantine-color-body)", border: "1px solid var(--rule)", borderRadius: 6, fontSize: 12 } };
+  // The UI kit's tooltip look (.gp-tip), on recharts' own box.
+  const tip = { contentStyle: { background: "var(--gp-surface)", border: "1px solid var(--gp-line)", borderRadius: 10, fontSize: 12, color: "var(--gp-ink)" } };
   const chart = (key: "temp" | "power", color: string, unit: string, label: string) => (
     <Stack gap={4}>
       <Text size="xs" c="dimmed">{label}</Text>
@@ -103,7 +112,7 @@ export function RigHistory({ deviceId }: { deviceId: number }) {
     <Stack gap="xs">
       <Group justify="space-between">
         <Text size="sm" fw={600}>{t("monitoring.history")}</Text>
-        <SegmentedControl size="xs" value={hours} onChange={setHours} data={[
+        <SegmentedControl size="sm" value={hours} onChange={setHours} data={[
           { value: "6", label: t("monitoring.h6") }, { value: "24", label: t("monitoring.h24") }, { value: "168", label: t("monitoring.d7") }]} />
       </Group>
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="lg">

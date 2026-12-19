@@ -12,7 +12,9 @@ be read simply has no earnings figure.
 
 from __future__ import annotations
 
+import functools
 import ipaddress
+import socket
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -64,13 +66,40 @@ LAN_NETWORKS = tuple(ipaddress.IPv4Network(n) for n in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"))
 
 
+# Inside those ranges but never a miner: Docker's default bridge (this very host, seen from a
+# container) and Tailscale's own service address. The panel asks a machine at an IP the owner typed,
+# so it must not be pointed back at the host or its services.
+NOT_A_MACHINE = tuple(ipaddress.IPv4Network(n) for n in ("172.17.0.0/16", "100.100.100.100/32"))
+
+
+@functools.cache
+def own_addresses() -> frozenset[ipaddress.IPv4Address]:
+    """This computer's own IPv4 addresses, as its host name resolves (read once)."""
+    try:
+        names = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+    except OSError:
+        return frozenset()
+    out = set()
+    for *_rest, sockaddr in names:
+        try:
+            out.add(ipaddress.IPv4Address(sockaddr[0]))
+        except ValueError:
+            continue
+    return frozenset(out)
+
+
 def lan_ip(text: str | None) -> str | None:
-    """The IPv4 address in `text` when it is one a machine on the local network has, else None."""
+    """The IPv4 address in `text` when it is one a machine on the local network has, else None.
+    This computer's own addresses, Docker's bridge and Tailscale's service address are refused."""
     try:
         found = ipaddress.IPv4Address((text or "").strip())
     except ValueError:
         return None
-    return str(found) if any(found in n for n in LAN_NETWORKS) else None
+    if not any(found in n for n in LAN_NETWORKS):
+        return None
+    if any(found in n for n in NOT_A_MACHINE) or found in own_addresses():
+        return None
+    return str(found)
 
 
 def parse_list(path: str | Path) -> list[dict[str, str]]:

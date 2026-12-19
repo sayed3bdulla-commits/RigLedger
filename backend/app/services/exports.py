@@ -1,8 +1,11 @@
-"""CSV / XLSX / PDF exports of the daily report (GPU.md §10).
+"""CSV / XLSX / PDF exports of the daily report.
 
-CSV carries exact decimal strings. XLSX stores numbers (Excel uses binary floating point;
+CSV carries exact decimal strings; a cell that would start like a spreadsheet formula (a partner's
+code or name) gets a leading apostrophe. XLSX stores numbers (Excel uses binary floating point;
 the exact values are in CSV). PDF needs a TTF font with Arabic glyphs; text is shaped with
-HarfBuzz (fpdf2 + uharfbuzz) so Arabic partner names and headers render correctly.
+HarfBuzz (fpdf2 + uharfbuzz) so Arabic partner names and headers render correctly, and fonts for
+other scripts (Chinese, Japanese, Korean, Thai, Devanagari) are added as fallbacks when the system
+has them, so such a name still prints. Amounts are shown to the cent, half-up (`money.cents`).
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from app.core.money import RoundingPolicy, quantize
+from app.core.money import cents
 
 COLUMNS = (
     "day", "rental_revenue_actual", "rental_hours", "mining_revenue_actual",
@@ -24,7 +27,8 @@ COLUMNS = (
 )
 HEADERS = {
     "en": {
-        "day": "Date", "rental_revenue_actual": "Clore actual revenue (coins at today's worth)",
+        "day": "Date",
+        "rental_revenue_actual": "Rental revenue (Clore + Salad, coins at today's worth)",
         "rental_hours": "Rental hours",
         "mining_revenue_actual": "Mining revenue (recognised, coins at today's worth)",
         "mining_revenue_unconfirmed": "Mining not yet confirmed (in net)",
@@ -36,7 +40,8 @@ HEADERS = {
         "total": "Total", "not_computed": "not computed", "title": "Daily profit report",
     },
     "ar": {
-        "day": "التاريخ", "rental_revenue_actual": "إيرادات Clore الفعلية (بقيمة العملة اليوم)",
+        "day": "التاريخ",
+        "rental_revenue_actual": "إيرادات التأجير (Clore + Salad، بقيمة العملة اليوم)",
         "rental_hours": "ساعات التأجير",
         "mining_revenue_actual": "إيرادات التعدين المعتمدة (بقيمة العملة اليوم)",
         "mining_revenue_unconfirmed": "تعدين لم يؤكد بعد (ضمن الصافي)",
@@ -55,6 +60,23 @@ FONT_CANDIDATES = (
     "C:/Windows/Fonts/tahoma.ttf",
     "C:/Windows/Fonts/arial.ttf",
 )
+# Fallbacks for the scripts the Arabic font lacks, the first one present of each line, with its
+# face number in a collection (.ttc). fonts-noto-cjk (Ubuntu/Debian) gives the CJK one.
+SCRIPT_FALLBACKS = (
+    (("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", 0),
+     ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0), ("C:/Windows/Fonts/arial.ttf", 0)),
+    (("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0),
+     ("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 0),
+     ("/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc", 0),
+     ("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf", 0),
+     ("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", 0),
+     ("C:/Windows/Fonts/msyh.ttc", 0), ("C:/Windows/Fonts/simsun.ttc", 0)),
+    (("/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf", 0),
+     ("C:/Windows/Fonts/tahoma.ttf", 0)),
+    (("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf", 0),
+     ("C:/Windows/Fonts/Nirmala.ttc", 0), ("C:/Windows/Fonts/mangal.ttf", 0)),
+)
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
 
 class ExportError(RuntimeError):
@@ -72,6 +94,18 @@ def plain(value: Any) -> Any:
     return value
 
 
+def safe_cell(text: str) -> str:
+    """A CSV cell a spreadsheet won't run: text starting like a formula gets an apostrophe in
+    front. A plain number (a negative amount) is left as it is."""
+    if not text.startswith(FORMULA_START):
+        return text
+    try:
+        Decimal(text)
+    except ArithmeticError:
+        return "'" + text
+    return text
+
+
 def _headers(report: dict[str, Any], lang: str) -> list[str]:
     h = HEADERS["ar" if lang == "ar" else "en"]
     return [h[c] for c in COLUMNS] + [f"{p['code']} {p['name']}" for p in report["partners"]]
@@ -87,10 +121,11 @@ def _cells(report: dict[str, Any], row: dict[str, Any], lang: str) -> list[Any]:
 def to_csv(report: dict[str, Any], lang: str = "en") -> bytes:
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(_headers(report, lang) + ["computed"])
+    w.writerow([safe_cell(c) for c in _headers(report, lang)] + ["computed"])
     for r in report["rows"]:
-        w.writerow([str(plain(c)) for c in _cells(report, r, lang)] + [str(r["computed"]).lower()])
-    w.writerow([str(plain(c)) for c in _cells(report, report["totals"], lang)] + [""])
+        w.writerow([safe_cell(str(plain(c))) for c in _cells(report, r, lang)]
+                   + [str(r["computed"]).lower()])
+    w.writerow([safe_cell(str(plain(c))) for c in _cells(report, report["totals"], lang)] + [""])
     return ("\ufeff" + buf.getvalue()).encode("utf-8")  # BOM so Excel opens UTF-8 Arabic correctly
 
 
@@ -133,14 +168,38 @@ def find_font() -> str:
         "no Arabic-capable TTF font found; install fonts-noto-core or set PDF_FONT_PATH")
 
 
-def to_pdf(report: dict[str, Any], lang: str = "en",
-           rounding: RoundingPolicy = RoundingPolicy.HALF_UP) -> bytes:
+def script_fallbacks() -> list[tuple[str, int]]:
+    """(path, face number) of each fallback script font this system has."""
+    out = []
+    for choices in SCRIPT_FALLBACKS:
+        found = next(((path, n) for path, n in choices if Path(path).is_file()), None)
+        if found:
+            out.append(found)
+    return out
+
+
+def add_fallbacks(pdf: Any, main: str) -> None:
+    """Fonts for the characters `main` lacks (Latin, CJK, Thai, Devanagari), when present."""
+    names = []
+    for i, (path, face) in enumerate(script_fallbacks()):
+        if path == main:
+            continue
+        name = f"fallback{i}"
+        pdf.add_font(name, fname=path, collection_font_number=face)
+        pdf.add_font(name, style="B", fname=path, collection_font_number=face)
+        names.append(name)
+    if names:
+        pdf.set_fallback_fonts(names, exact_match=False)
+
+
+def to_pdf(report: dict[str, Any], lang: str = "en") -> bytes:
     from fpdf import FPDF
 
     font = find_font()
     pdf = FPDF(orientation="L", unit="mm", format="A4")
     pdf.add_font("main", fname=font)
     pdf.add_font("main", style="B", fname=font)  # table headings request bold
+    add_fallbacks(pdf, font)
     pdf.set_text_shaping(True)  # HarfBuzz: joins Arabic letters and applies bidi
     pdf.add_page()
     pdf.set_font("main", size=12)
@@ -153,7 +212,7 @@ def to_pdf(report: dict[str, Any], lang: str = "en",
     pdf.set_font("main", size=6.5)
 
     def fmt(v: Any) -> str:
-        return str(quantize(v, Decimal("0.01"), rounding)) if isinstance(v, Decimal) else str(v)
+        return str(cents(v)) if isinstance(v, Decimal) else str(v)
 
     headers = _headers(report, lang)
     body = [[fmt(c) for c in _cells(report, r, lang)] for r in report["rows"]]

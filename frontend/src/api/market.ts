@@ -56,7 +56,7 @@ export interface RentalCard {
   key: string; name: string; vram_gb: string; group: "consumer" | "datacenter";
   typical: string; lowest: string; lowest_platform: PlatformKey | "verda"; platforms: RentalPlatform[];
 }
-export interface RentalOut { collected_at: string | null; usd_per_bhd: string | null; bhd_as_of: string | null; cards: RentalCard[] }
+export interface RentalOut { collected_at: string | null; usd_per_local: string | null; local_as_of: string | null; cards: RentalCard[] }
 
 export const marketApi = {
   rental: () => api<RentalOut>("/api/gpu-market/rental"),

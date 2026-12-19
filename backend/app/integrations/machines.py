@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import socket
+import time
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -23,6 +24,7 @@ from app.integrations.base import IntegrationError
 CGMINER_PORT = 4028
 CGMINER_QUESTIONS = ("summary", "stats", "pools")  # none of these changes anything on the machine
 TIMEOUT = 8
+MAX_REPLY_BYTES = 1024 * 1024  # a real reply is a few kilobytes
 PROBE_TIMEOUT = 3  # adding a machine by its IP: the owner is waiting for the answer
 KINDS = ("cgminer", "iceriver")
 EXPLORER = "https://api.explorer.provable.com/v1/mainnet/program/credits.aleo/mapping/account"
@@ -66,12 +68,25 @@ def _highest(text: Any) -> Decimal | None:
 
 
 def _ask_cgminer(ip: str, command: str, timeout: float = TIMEOUT) -> dict[str, Any]:
+    """One question, one reply. The reply is capped at MAX_REPLY_BYTES and the whole exchange at
+    `timeout` (each `recv` alone would wait that long again), so a device that keeps sending can't
+    grow the process or hold it."""
+    deadline = time.monotonic() + timeout
     try:
         with socket.create_connection((ip, CGMINER_PORT), timeout=timeout) as s:
             s.sendall(json.dumps({"command": command}).encode())
             data = b""
-            while chunk := s.recv(65536):
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise IntegrationError("bad_response", f"{ip}: reply took too long")
+                s.settimeout(left)
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
                 data += chunk
+                if len(data) > MAX_REPLY_BYTES:
+                    raise IntegrationError("bad_response", f"{ip}: reply too large")
     except OSError as exc:
         raise IntegrationError("network", f"{ip}: {type(exc).__name__}") from exc
     try:

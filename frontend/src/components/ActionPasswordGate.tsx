@@ -50,13 +50,13 @@ export function ActionPasswordGate() {
   };
   const create = async (e: FormEvent) => {
     e.preventDefault();
-    if (password !== repeat) { setProblem(t("monitoring.control_mismatch")); return; }
+    if (password !== repeat) { setProblem(t("action_password.mismatch")); return; }
     setBusy(true);
     try {
       await intApi.setControlPassword(account, password);
       finish(password);
     } catch (err) {
-      setProblem(err instanceof ApiError && err.code === "wrong_password" ? t("monitoring.wrong_password") : errorMessage(t, err));
+      setProblem(err instanceof ApiError && err.code === "wrong_password" ? t("action_password.account_wrong") : errorMessage(t, err));
     } finally {
       setBusy(false);
     }
@@ -74,12 +74,12 @@ export function ActionPasswordGate() {
           <Stack gap="sm">
             <Text size="sm">{t("action_password.set_intro")}</Text>
             {problem && <Alert color="bad" variant="light" role="alert">{problem}</Alert>}
-            <PasswordInput label={t("monitoring.account_password")} value={account} autoComplete="current-password" data-autofocus onChange={(e) => setAccount(e.currentTarget.value)} />
-            <PasswordInput label={t("monitoring.control_new")} value={password} autoComplete="new-password" onChange={(e) => setPassword(e.currentTarget.value)} />
-            <PasswordInput label={t("monitoring.control_repeat")} value={repeat} autoComplete="new-password" onChange={(e) => setRepeat(e.currentTarget.value)} />
+            <PasswordInput label={t("action_password.account_password")} value={account} autoComplete="current-password" data-autofocus onChange={(e) => setAccount(e.currentTarget.value)} />
+            <PasswordInput label={t("action_password.new")} value={password} autoComplete="new-password" onChange={(e) => setPassword(e.currentTarget.value)} />
+            <PasswordInput label={t("action_password.repeat")} value={repeat} autoComplete="new-password" onChange={(e) => setRepeat(e.currentTarget.value)} />
             <Group justify="flex-end">
               <Button variant="default" onClick={() => finish(null)}>{t("common.cancel")}</Button>
-              <Button type="submit" loading={busy} disabled={!account || !password || !repeat}>{t("monitoring.control_save")}</Button>
+              <Button type="submit" loading={busy} disabled={!account || !password || !repeat}>{t("common.save")}</Button>
             </Group>
           </Stack>
         </form>
@@ -87,7 +87,7 @@ export function ActionPasswordGate() {
         <form onSubmit={enter}>
           <Stack gap="sm">
             <Text size="sm">{t(isOwner ? "action_password.intro" : "action_password.intro_partner")}</Text>
-            {reason === "wrong" && <Alert color="bad" variant="light" role="alert">{t("monitoring.wrong_password")}</Alert>}
+            {reason === "wrong" && <Alert color="bad" variant="light" role="alert">{t("action_password.wrong")}</Alert>}
             <PasswordInput label={t("action_password.label")} value={password} autoComplete="off" data-autofocus onChange={(e) => setPassword(e.currentTarget.value)} />
             <Group justify="flex-end">
               <Button variant="default" onClick={() => finish(null)}>{t("common.cancel")}</Button>
@@ -112,13 +112,13 @@ export function ChangeActionPassword({ opened, onClose }: { opened: boolean; onC
   const close = () => { setAccount(""); setFresh(""); setRepeat(""); setProblem(null); onClose(); };
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (fresh !== repeat) { setProblem(t("monitoring.control_mismatch")); return; }
+    if (fresh !== repeat) { setProblem(t("action_password.mismatch")); return; }
     setBusy(true);
     try {
       await intApi.setControlPassword(account, fresh);
       close();
     } catch (err) {
-      setProblem(err instanceof ApiError && err.code === "wrong_password" ? t("monitoring.wrong_password") : errorMessage(t, err));
+      setProblem(err instanceof ApiError && err.code === "wrong_password" ? t("action_password.account_wrong") : errorMessage(t, err));
     } finally {
       setBusy(false);
     }
@@ -128,12 +128,12 @@ export function ChangeActionPassword({ opened, onClose }: { opened: boolean; onC
       <form onSubmit={save}>
         <Stack gap="sm">
           {problem && <Alert color="bad" variant="light" role="alert">{problem}</Alert>}
-          <PasswordInput label={t("monitoring.account_password")} value={account} autoComplete="current-password" data-autofocus onChange={(e) => setAccount(e.currentTarget.value)} />
-          <PasswordInput label={t("monitoring.control_new")} value={fresh} autoComplete="new-password" onChange={(e) => setFresh(e.currentTarget.value)} />
-          <PasswordInput label={t("monitoring.control_repeat")} value={repeat} autoComplete="new-password" onChange={(e) => setRepeat(e.currentTarget.value)} />
+          <PasswordInput label={t("action_password.account_password")} value={account} autoComplete="current-password" data-autofocus onChange={(e) => setAccount(e.currentTarget.value)} />
+          <PasswordInput label={t("action_password.new")} value={fresh} autoComplete="new-password" onChange={(e) => setFresh(e.currentTarget.value)} />
+          <PasswordInput label={t("action_password.repeat")} value={repeat} autoComplete="new-password" onChange={(e) => setRepeat(e.currentTarget.value)} />
           <Group justify="flex-end">
             <Button variant="default" onClick={close}>{t("common.cancel")}</Button>
-            <Button type="submit" loading={busy} disabled={!account || !fresh || !repeat}>{t("monitoring.control_save")}</Button>
+            <Button type="submit" loading={busy} disabled={!account || !fresh || !repeat}>{t("common.save")}</Button>
           </Group>
         </Stack>
       </form>

@@ -67,7 +67,7 @@ describe("settings & account", () => {
     await renderApp("/settings?tab=general");
     const table = await screen.findByRole("table", { name: "الإعدادات العامة" });
     const row = (await within(table).findByText("توزيع الخسارة على الشركاء")).closest("tr")!;
-    await userEvent.click(within(row).getByRole("button", { name: "تعديل" }));
+    await userEvent.click(within(row).getByRole("button", { name: /^تغيير: / }));
     const dialog = await screen.findByRole("dialog");
     await pick("القيمة", "ترحيل الخسارة للأرباح القادمة", dialog);
     await userEvent.type(within(dialog).getByLabelText("السبب"), "اتفاق الشركاء");
@@ -103,11 +103,12 @@ describe("settings & account", () => {
   it("lets any user change their own password from the user menu", async () => {
     const calls = mockApi(base("viewer", { "POST /api/auth/change-password": () => ({ status: 204 }) }));
     await renderApp("/");
-    await userEvent.click(await screen.findByRole("button", { name: "Test viewer" }));
+    await userEvent.click(await screen.findByRole("button", { name: "قائمة الحساب: Test viewer" }));
     await userEvent.click(await screen.findByText("تغيير كلمة المرور"));
     const dialog = await screen.findByRole("dialog");
-    await userEvent.type(within(dialog).getByLabelText("كلمة المرور الحالية"), "Old-Password-1");
-    await userEvent.type(within(dialog).getByLabelText(/كلمة المرور الجديدة/), "New-Password-22");
+    await userEvent.type(within(dialog).getByLabelText(/^كلمة المرور الحالية/), "Old-Password-1");
+    await userEvent.type(within(dialog).getByLabelText(/^كلمة المرور الجديدة/), "New-Password-22");
+    await userEvent.type(within(dialog).getByLabelText(/^أعد كتابة كلمة المرور الجديدة/), "New-Password-22");
     await userEvent.click(within(dialog).getByRole("button", { name: "حفظ" }));
     await waitFor(() => expect(posted(calls, "/api/auth/change-password")).toEqual([
       { current_password: "Old-Password-1", new_password: "New-Password-22" },

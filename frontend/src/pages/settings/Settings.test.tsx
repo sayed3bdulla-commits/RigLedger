@@ -24,7 +24,7 @@ function routes(role: Role, extra: Record<string, Handler> = {}) {
     "GET /api/integrations/externals": ok([]),
     "GET /api/devices": ok([]),
     "GET /api/tariffs": ok([{ id: 4, kind: "gpu", effective_from: "2026-01-01", usd_per_kwh: "0.0265", notes: null, created_at: "2026-01-01T00:00:00Z" }]),
-    "GET /api/electricity/overview?kind=gpu&days=30": ok({ bhd_usd: "2.65", bill: [], bill_due_usd: "0", bills: [] }),
+    "GET /api/electricity/overview?kind=gpu&days=30": ok({ local_usd: "2.65", bill: [], bill_due_usd: "0", bills: [] }),
     "GET /api/electricity/summary?kind=gpu": ok({ overhead_w: "60" }),
     "GET /api/partners": ok([
       { id: 1, code: "P1", name: "Ali", notes: null, is_active: true },
@@ -196,10 +196,12 @@ describe.each([1, 2, 7])("settings with %i partner(s)", (count) => {
 
 // Another install: its own time zone and local currency, read from GET /api/settings (round 3).
 describe("an install with its own time zone and currency", () => {
-  const SAR = { code: "SAR", label_ar: "ر.س", name_en: "Saudi riyals", name_ar: "الريال السعودي", subunit_en: "", subunit_ar: "" };
+  // Riyals with no sub-unit named: the tariff reads in riyals themselves.
+  const SAR = { code: "SAR", name_en: "Saudi riyals", name_ar: "الريال السعودي", symbol_en: "SR", symbol_ar: "ر.س", decimals: 2,
+    subunit_en: null, subunit_ar: null, subunit_factor: null, is_usd: false, rate: null, auto_rate: false, in_use: false };
   const own = (extra: Record<string, Handler> = {}) => routes("admin", {
-    "GET /api/settings": ok({ timezone: "America/New_York", display_currency: "BHD", local_currency: SAR }),
-    "GET /api/fx/latest": ok([{ base: "BHD", quote: "USD", rate: "0.2667", as_of: "2026-07-01T12:00:00Z", source: "manual" }]),
+    "GET /api/settings": ok({ timezone: "America/New_York", display_currency: "LOCAL", local_currency: SAR }),
+    "GET /api/settings/history": ok([{ key: "timezone", value: "America/New_York", effective_from: "2026-07-01T12:00:00Z", reason: null, created_at: "2026-07-01T12:00:00Z" }]),
     ...extra,
   });
 
@@ -207,11 +209,11 @@ describe("an install with its own time zone and currency", () => {
     mockApi(own());
     await renderApp("/settings?tab=general");
     const general = await screen.findByRole("table", { name: "الإعدادات العامة" });
-    await waitFor(() => expect(within(general).getByText("SAR")).toBeInTheDocument()); // the stored "BHD"
-    const fx = screen.getByRole("table", { name: "أسعار الصرف" });
-    expect(within(fx).getByText(/^1 SAR = \$0\.2667$/)).toBeInTheDocument();
+    expect(await screen.findByRole("form", { name: "العملة المحلية" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText(/SAR/).length).toBeGreaterThan(0)); // the install's own code
     // New York in summer is UTC−4: 12:00 UTC reads 08:00 there.
-    expect(within(fx).getByText(formatDateTime("2026-07-01T12:00:00Z", "ar", "America/New_York"))).toHaveTextContent("8:00");
+    const since = await within(general).findByText(new RegExp(formatDateTime("2026-07-01T12:00:00Z", "ar", "America/New_York")));
+    expect(since).toHaveTextContent("8:00");
   });
 
   it("gives the tariff in the currency itself when the install names no thousandth", async () => {
@@ -236,7 +238,7 @@ describe("the data & electricity card", () => {
     const box = await card();
     expect(await within(box).findByText("يعمل دائمًا")).toBeInTheDocument();
     expect(box).toHaveTextContent("كل 60 دقيقة");
-    expect(box).toHaveTextContent("آخر جمع قبل 5 دقائق");
+    expect(box).toHaveTextContent("آخر جمع للبيانات قبل 5 دقائق");
     await waitFor(() => expect(within(box).getByRole("textbox", { name: "سعر الكهرباء" })).toHaveValue("10"));
     expect(box).toHaveTextContent("فلس / KWH");
     const wait = within(box).getByRole("radiogroup", { name: "اعتبر الجهاز متوقفًا بعد" });
@@ -252,7 +254,7 @@ describe("the data & electricity card", () => {
     await renderApp("/settings");
     const box = await card();
     expect(await within(box).findByText("متوقف")).toBeInTheDocument();
-    expect(box).toHaveTextContent("لم يعمل بعد");
+    expect(box).toHaveTextContent("لم تُجمع البيانات بعد");
   });
 
   it("lets an admin pick after how long a machine counts as stopped", async () => {
@@ -285,7 +287,8 @@ describe("the data & electricity card", () => {
     await userEvent.click(within(box).getByRole("button", { name: "حفظ" }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.url === "/api/tariffs")).toBeDefined());
     const post = JSON.parse(calls.find((c) => c.method === "POST" && c.url === "/api/tariffs")!.body!);
-    expect(post).toEqual({ kind: "gpu", effective_from: today(), usd_per_kwh: "0.03180000" });
+    // As typed, in the local currency (12 fils = 0.012 BD); the server turns it into dollars day by day.
+    expect(post).toEqual({ kind: "gpu", effective_from: today(), amount: "0.012", currency: "LOCAL" });
   });
 
   it("changes today's tariff in place rather than adding a second one for the same day", async () => {
@@ -303,7 +306,7 @@ describe("the data & electricity card", () => {
     await userEvent.clear(price);
     await userEvent.type(price, "13{enter}");
     await waitFor(() => expect(calls.find((c) => c.method === "PUT" && c.url === "/api/tariffs/6")).toBeDefined());
-    expect(JSON.parse(calls.find((c) => c.url === "/api/tariffs/6")!.body!)).toEqual({ usd_per_kwh: "0.03445000" });
+    expect(JSON.parse(calls.find((c) => c.url === "/api/tariffs/6")!.body!)).toEqual({ amount: "0.013", currency: "LOCAL" });
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/tariffs")).toBe(false);
   });
 });

@@ -14,17 +14,8 @@
 .dm-line { display: inline-block; inline-size: 16px; border-block-start: 2px solid; }
 .dm-line-dash { border-block-start-style: dashed; }
 .dm-note { margin: 8px 0 0; }
-.dm-tip {
-  display: grid;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid var(--gp-line);
-  border-radius: 10px;
-  background: var(--gp-surface);
-  color: var(--gp-ink-2);
-  font-size: 0.75rem;
-  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 35%);
-}
+/* The box is the UI kit's .gp-tip; only its layout here. */
+.dm-tip { display: grid; gap: 2px; color: var(--gp-ink-2); }
 .dm-tip-head { font-weight: 600; color: var(--gp-ink); }
 .dm-tip b { color: var(--gp-ink); font-weight: 600; }
 
@@ -54,3 +45,9 @@
 
 /* The way from the Clore figure to the card's own rental page. */
 .dm-details { display: inline-block; margin-block-start: 6px; }
+
+/* The hatch a "low" demand bar carries, so the tier isn't told by colour alone (the legend too). */
+.dm-defs { position: absolute; inline-size: 0; block-size: 0; overflow: hidden; }
+.dm-legend .gp-swatch[data-tier="low"] {
+  background: repeating-linear-gradient(45deg, var(--gp-bad) 0 3px, var(--gp-surface) 3px 5px);
+}

@@ -16,6 +16,11 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 os.environ.setdefault("APP_ENV", "test")
+# The test database is seeded as one fixed install, whatever the machine: Bahrain's timezone and
+# Bahraini dinars with their 0.376 peg (a new install is UTC and dollars only; see migrations
+# 0002 and 0045). Tests about the neutral defaults run the migrations with these unset.
+os.environ.setdefault("DEFAULT_TIMEZONE", "Asia/Bahrain")
+os.environ.setdefault("LOCAL_CURRENCY", "BHD")
 
 DEFAULT_TEST_DB = "postgresql+psycopg://gpu:gpu@127.0.0.1:5433/gpu_test"
 
@@ -30,18 +35,18 @@ def _no_live_kryptex_check(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_monthly_fee(monkeypatch):
-    """The fixed monthly fee (dues.MONTHLY_FEE) is off unless a test turns it on (`with_fee`):
-    the other tests count exact dues."""
-    from decimal import Decimal
-
+def _first_due_month(monkeypatch):
+    """The dues tests were written for a panel whose first due month is 2026-11 (its earlier days
+    roll into it): pinned here, unless a test unpins it (`dues.DEFAULT_FIRST_MONTH = None`) to
+    see the books' own first month."""
     from app.services import dues
 
-    monkeypatch.setattr(dues, "MONTHLY_FEE", Decimal(0))
+    monkeypatch.setattr(dues, "DEFAULT_FIRST_MONTH", "2026-11")
 
 
 @pytest.fixture
 def with_fee(monkeypatch):
+    """A default fee of $1.25 a month when no rules are stored (a new install has none)."""
     from decimal import Decimal
 
     from app.services import dues

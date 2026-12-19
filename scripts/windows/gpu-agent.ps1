@@ -1,8 +1,8 @@
 ﻿# Reads this PC's GPU sensors with nvidia-smi and posts them to the panel. It never changes fan, power or
-# clock settings and never downloads a miner. Run every minute by the task install.ps1 (or the older
-# setup-agent.ps1) creates.
+# clock settings and never downloads a miner. Run every minute by the task install.ps1 creates (or the
+# one an older setup made).
 #
-# Miner control is off unless one is given: agent.json beside the token (written by install.ps1) or
+# Legacy miner control, kept for PCs set up with a miner; it is off unless one is given: agent.json beside the token (written by install.ps1) or
 # -MinerBat. miner_kind "srbminer" is a start script (.bat or .exe) run as it is, with the miner's process
 # name (miner_process) to keep exactly one copy running; "kryptex" is the Kryptex app's exe; "none" (the
 # default) never stops or starts anything. The script or exe only ever comes from that file or parameter,

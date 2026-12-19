@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import secrets
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
-from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, or_, select
+from pydantic import BaseModel, BeforeValidator, Field
+from sqlalchemy import desc, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.api import agent_files
 from app.api.dashboard import _json
-from app.api.deps import AppSettings, AuditCtx, CurrentPrincipal, Principal, client_ip, require
+from app.api.deps import (
+    AppSettings,
+    AuditCtx,
+    CurrentPrincipal,
+    Principal,
+    check_own_password,
+    client_ip,
+    require,
+)
 from app.core.config import Settings
 from app.core.security import (
     Permission,
@@ -48,19 +56,16 @@ from app.models.common import (
     AlertSeverity,
     DeviceType,
     IntegrationStatus,
-    MiningRecognition,
     OperatingState,
     PlatformRole,
-    PricePeriodDb,
-    RentalEvidence,
     RentalStatus,
-    RentalType,
     RevenueNature,
     RevenueSource,
     RevenueStream,
     SyncStatus,
     TelemetrySource,
 )
+from app.schemas.types import local_alias
 from app.services import (
     accounting,
     alerts,
@@ -72,14 +77,13 @@ from app.services import (
     earnings,
     enrolment,
     imports,
+    local_currency,
     machines,
-    mining_address,
     project,
     rental_tab,
     salad,
     sync,
 )
-from app.services import auth as auth_service
 from app.services import devices as device_service
 from app.services import settings as cfg_service
 from app.services.audit import AuditContext
@@ -276,38 +280,6 @@ def add_kryptex(body: KryptexIn, _: Admin, db: DbSession, ctx: AuditCtx) -> dict
     return _json(_account_out(db, account, _platform_codes(db)))
 
 
-class AddressIn(BaseModel):
-    coin: str = Field(pattern=r"^[a-z0-9-]{2,24}$")
-    address: str = Field(min_length=3, max_length=200, pattern=r"^[^\s/?#]+$")
-    worker: str = Field(min_length=1, max_length=255, pattern=r"^[^\s/?#]+$")
-    from_day: date
-
-
-@router.post("/devices/{device_id}/mining-address")
-def change_mining_address(
-    device_id: int, body: AddressIn, _: Admin, db: DbSession, ctx: AuditCtx,
-    settings: AppSettings,
-) -> dict[str, Any]:
-    """The machine mines to a new address from `from_day`. The new address is read once now so
-    its figures show straight away; the old one stays tracked until it is paid out."""
-    device = db.get(Device, device_id)
-    if device is None or device.archived_at is not None:
-        raise _not_found("device_not_found")
-    try:
-        account = mining_address.change_address(
-            db, ctx, device, body.coin, body.address, body.worker, body.from_day)
-    except mining_address.AddressError as exc:
-        db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    db.commit()
-    run = sync.run_one(db, settings, account)
-    db.commit()
-    distribution.refresh_from(db, ctx, body.from_day)
-    db.commit()
-    return _json({"account_id": account.id, "label": account.label,
-                  "read": run.status.value, "error": run.error})
-
-
 class EnabledIn(BaseModel):
     is_enabled: bool
 
@@ -366,11 +338,35 @@ def change_coin(account_id: int, body: CoinIn, _: Admin, db: DbSession,
     return _json(_account_out(db, account, _platform_codes(db)))
 
 
+MANUAL_SYNC_GAP = timedelta(seconds=60)
+
+
 @router.post("/sync/run")
-def run_sync(_: Admin, db: DbSession, settings: AppSettings, ctx: AuditCtx) -> dict[str, Any]:
+def run_sync(_: Admin, request: Request, db: DbSession, settings: AppSettings,
+             ctx: AuditCtx) -> dict[str, Any]:
     """A manual pass. Skips an account still backing off after a refusal, so repeated clicks can't
-    get the address banned."""
-    summary = sync.run_pass(db, settings, ctx=ctx)
+    get the address banned. One pass at a time, with the hourly timer's too (the worker's lock:
+    `409 sync_running`), and none within MANUAL_SYNC_GAP of the last one's start (`429`), so
+    clicks can't hammer the platforms (Kryptex bans addresses that ask too often)."""
+    now = utcnow()
+    # The last account read (this app's or the timer's), or this app's last pass if it read none.
+    starts = [db.scalar(select(func.max(SyncRun.started_at))),
+              getattr(request.app.state, "last_manual_sync", None)]
+    last = max((t for t in starts if t is not None), default=None)
+    if last is not None and now - last < MANUAL_SYNC_GAP:
+        wait = int((last + MANUAL_SYNC_GAP - now).total_seconds()) + 1
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, detail="sync_too_soon",
+                            headers={"Retry-After": str(wait)})
+    if not db.scalar(text("select pg_try_advisory_lock(:k)"), {"k": sync.ADVISORY_LOCK}):
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="sync_running")
+    request.app.state.last_manual_sync = now
+    try:
+        summary = sync.run_pass(db, settings, ctx=ctx)
+    finally:
+        db.rollback()
+        db.execute(text("select pg_advisory_unlock(:k)"), {"k": sync.ADVISORY_LOCK})
+        db.commit()
     return _json({k: summary[k] for k in ("at", "accounts", "prices", "alerts")})
 
 
@@ -419,25 +415,6 @@ class LinkIn(BaseModel):
     active_from: date
 
 
-@router.get("/integrations/links")
-def list_links(_: Viewer, db: DbSession) -> list[dict[str, Any]]:
-    rows = db.scalars(select(DevicePlatformLink).order_by(DevicePlatformLink.id))
-    return _json(
-        [
-            {
-                "id": x.id,
-                "device_id": x.device_id,
-                "role": x.role.value,
-                "integration_account_id": x.integration_account_id,
-                "external_id": x.external_id,
-                "active_from": x.active_from,
-                "active_to": x.active_to,
-            }
-            for x in rows
-        ]
-    )
-
-
 @router.post("/integrations/links", status_code=status.HTTP_201_CREATED)
 def add_link(body: LinkIn, _: Editor, db: DbSession, ctx: AuditCtx) -> dict[str, Any]:
     if db.get(Device, body.device_id) is None:
@@ -474,33 +451,6 @@ def add_link(body: LinkIn, _: Editor, db: DbSession, ctx: AuditCtx) -> dict[str,
     )
     db.commit()
     return _json({"id": link.id, "attached_records": attached})
-
-
-class LinkEndIn(BaseModel):
-    active_to: date
-
-
-@router.post("/integrations/links/{link_id}/end")
-def end_link(
-    link_id: int, body: LinkEndIn, _: Editor, db: DbSession, ctx: AuditCtx
-) -> dict[str, Any]:
-    link = db.get(DevicePlatformLink, link_id)
-    if link is None:
-        raise _not_found("link_not_found")
-    if body.active_to < link.active_from:
-        raise _bad("end date is before the link started")
-    audit.record(
-        db,
-        ctx,
-        "update",
-        "device_platform_link",
-        link.id,
-        {"active_to": link.active_to},
-        {"active_to": body.active_to},
-    )
-    link.active_to = body.active_to
-    db.commit()
-    return {"status": "ok"}
 
 
 # ---------------------------------------------------------------- rentals
@@ -580,113 +530,6 @@ def list_rentals(
             "wallets_at": account.captured_at if account else None,
         }
     )
-
-
-class RentalIn(BaseModel):
-    device_id: int
-    started_at: datetime
-    ended_at: datetime | None = None
-    rental_type: RentalType = RentalType.UNKNOWN
-    currency: str | None = Field(default=None, max_length=32)
-    price: Decimal | None = Field(default=None, ge=0)
-    price_period: PricePeriodDb | None = None
-    gpu_count: int | None = Field(default=None, gt=0)
-    reference: str | None = Field(default=None, max_length=128)
-    revenue_usd: Decimal | None = Field(default=None, ge=0)
-    notes: str | None = None
-
-
-@router.post("/rentals", status_code=status.HTTP_201_CREATED)
-def add_rental(body: RentalIn, principal: Editor, db: DbSession, ctx: AuditCtx) -> dict[str, Any]:
-    """A rental entered by hand. Entering the same device + start + reference again is refused."""
-    if db.get(Device, body.device_id) is None:
-        raise _not_found("device_not_found")
-    if body.started_at.tzinfo is None or (body.ended_at and body.ended_at.tzinfo is None):
-        raise _bad("times need a timezone")
-    if body.ended_at and body.ended_at < body.started_at:
-        raise _bad("the end is before the start")
-    if body.ended_at and body.ended_at > utcnow():
-        raise _bad("the end is in the future")
-    if (body.price is None) != (body.price_period is None):
-        raise _bad("a price needs its period (hour or day)")
-    if body.revenue_usd is not None and body.ended_at is None:
-        raise _bad("actual revenue needs an end time")
-    platform_id = imports.platform_id_for(db, "manual")
-    source_id = f"manual:{body.device_id}:{body.started_at.isoformat()}:{body.reference or ''}"
-    rental = Rental(
-        platform_id=platform_id,
-        source_record_id=source_id,
-        device_id=body.device_id,
-        started_at=body.started_at,
-        ended_at=body.ended_at,
-        rental_type=body.rental_type,
-        status=RentalStatus.COMPLETED if body.ended_at else RentalStatus.ACTIVE,
-        evidence=RentalEvidence.MANUAL,
-        currency=body.currency,
-        price=body.price,
-        price_period=body.price_period,
-        gpu_count=body.gpu_count,
-        notes=body.notes,
-    )
-    db.add(rental)
-    try:
-        db.flush()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="this rental already exists") from exc
-    if body.revenue_usd is not None:
-        db.add(
-            RevenueRecord(
-                platform_id=platform_id,
-                source_record_id=f"{source_id}:revenue",
-                device_id=body.device_id,
-                rental_id=rental.id,
-                stream=RevenueStream.RENTAL,
-                nature=RevenueNature.ACTUAL,
-                source=RevenueSource.MANUAL_ADJUSTMENT,
-                period_start=body.started_at,
-                period_end=body.ended_at,
-                currency="USD",
-                gross_amount=body.revenue_usd,
-                net_amount=body.revenue_usd,
-                usd_net_amount=body.revenue_usd,
-                created_by=principal.user.id,
-            )
-        )
-    audit.record(db, ctx, "create", "rental", rental.id, None, {"device_id": body.device_id})
-    db.flush()
-    distribution.refresh_from(db, ctx, body.started_at.date())
-    db.commit()
-    return _json({"id": rental.id})
-
-
-class RentalEndIn(BaseModel):
-    ended_at: datetime
-
-
-@router.post("/rentals/{rental_id}/end")
-def end_rental(
-    rental_id: int, body: RentalEndIn, _: Editor, db: DbSession, ctx: AuditCtx
-) -> dict[str, Any]:
-    rental = db.get(Rental, rental_id)
-    if rental is None:
-        raise _not_found("rental_not_found")
-    if rental.evidence is not RentalEvidence.MANUAL:
-        raise _bad("only rentals entered by hand can be ended by hand")
-    if rental.status is not RentalStatus.ACTIVE:
-        raise _bad("this rental has already ended")
-    if (
-        body.ended_at.tzinfo is None
-        or body.ended_at < rental.started_at
-        or body.ended_at > utcnow()
-    ):
-        raise _bad("the end must be between the start and now, with a timezone")
-    audit.record(
-        db, ctx, "update", "rental", rental.id, {"ended_at": None}, {"ended_at": body.ended_at}
-    )
-    rental.ended_at, rental.status = body.ended_at, RentalStatus.COMPLETED
-    db.commit()
-    return {"status": "ok"}
 
 
 class CsvMapping(BaseModel):
@@ -959,7 +802,8 @@ class ManualIncomeIn(BaseModel):
     device_id: int
     day: date
     amount: Decimal = Field(gt=0, max_digits=28, decimal_places=18)
-    currency: Literal["USD", "BHD", "BCH", "BSV"]
+    # "LOCAL": the install's own currency ("BHD" from an older client means it too).
+    currency: Annotated[Literal["USD", "LOCAL", "BCH", "BSV"], BeforeValidator(local_alias)]
     note: str | None = Field(default=None, max_length=500)
 
 
@@ -1004,22 +848,16 @@ def add_manual_income(
     if body.day > today:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="a date in the future")
     at = accounting.make_day_context(db, body.day).start + timedelta(hours=12)
+    if body.currency == local_currency.LOCAL and local_currency.current(db).is_usd:
+        body.currency = "USD"  # a local currency that is the dollar: stored as dollars
     worth = cfg_service.to_usd(db, body.amount, body.currency, min(at, utcnow()))
     if worth is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"no price known for {body.currency}"
         )
-    rate = cfg_service.device_rate_on(db, device.id, body.day)
-    if rate is None:
-        device_service.add_rate(
-            db,
-            ctx,
-            device,
-            effective_from=date(2000, 1, 1),
-            mining_recognition=MiningRecognition.MANUAL,
-        )
-    else:
-        rate.mining_recognition = MiningRecognition.MANUAL
+    # The machine's rate is left as it is: pool-reported recognition (also the default with no
+    # rate) counts hand entries too, and switching the rate in force to "manual only" would drop
+    # every pool reward on the days it covers.
     row = RevenueRecord(
         platform_id=imports.platform_id_for(db, "manual"),
         source_record_id=f"manual-mining:{secrets.token_hex(8)}",
@@ -1178,24 +1016,6 @@ class ControlPasswordIn(BaseModel):
     new_password: str = Field(min_length=1, max_length=256)
 
 
-class MiningChoiceIn(BaseModel):
-    run: bool
-    password: str = Field(min_length=1, max_length=256)
-
-
-class MiningModeIn(BaseModel):
-    mode: Literal["manual", "automatic"]
-    password: str = Field(min_length=1, max_length=256)
-
-
-@router.get("/control/status")
-def control_status(principal: CurrentPrincipal, db: DbSession) -> dict[str, bool]:
-    return {
-        "password_set": auth_service.action_password_hash(db) is not None,
-        "is_owner": principal.user.is_owner,
-    }
-
-
 @router.put("/control/password")
 def set_control_password(
     body: ControlPasswordIn,
@@ -1208,102 +1028,22 @@ def set_control_password(
     time, after lending it to someone, with their sign-in password rather than the old one."""
     if not principal.user.is_owner:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="owner_only")
-    if not verify_password(principal.user.password_hash, body.account_password):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="wrong_password")
+    check_own_password(db, settings, ctx, principal.user, body.account_password,
+                       detail="wrong_password")
     try:
         validate_password_strength(
             body.new_password, settings.password_min_length, principal.user.username
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    # It is lent to others: being the owner's sign-in password too would hand over the panel.
+    if verify_password(principal.user.password_hash, body.new_password):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail="same_as_sign_in_password")
     principal.user.control_password_hash = hash_password(body.new_password)
     audit.record(db, ctx, "update", "control_password", principal.user.id)
     db.commit()
     return {"password_set": True}
-
-
-@router.post("/devices/{device_id}/mining")
-def set_mining(
-    device_id: int, body: MiningChoiceIn, _: Admin, db: DbSession, ctx: AuditCtx
-) -> dict[str, bool]:
-    """The machine's agent picks this up with its next reading, within about a minute."""
-    device = db.get(Device, device_id)
-    if device is None:
-        raise _not_found("device_not_found")
-    action_hash = auth_service.action_password_hash(db)
-    if action_hash is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="control_password_not_set")
-    if not verify_password(action_hash, body.password):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="wrong_password")
-    audit.record(
-        db,
-        ctx,
-        "update",
-        "device_mining",
-        device.id,
-        {"mining_wanted": device.mining_wanted},
-        {"mining_wanted": body.run},
-    )
-    device.mining_wanted = body.run
-    db.commit()
-    return {"mining_wanted": body.run}
-
-
-@router.put("/devices/{device_id}/mining-mode")
-def set_mining_mode(
-    device_id: int, body: MiningModeIn, _: Admin, db: DbSession, ctx: AuditCtx
-) -> dict[str, str]:
-    """Enable automation only for a device linked to a Clore rental server."""
-    device = db.get(Device, device_id)
-    if device is None:
-        raise _not_found("device_not_found")
-    today = accounting.business_today(db)
-    linked = db.scalar(select(DevicePlatformLink.id).where(
-        DevicePlatformLink.device_id == device.id,
-        DevicePlatformLink.role == PlatformRole.RENTAL,
-        salad.not_salad_link(),  # the miner control is for a Clore server
-        or_(DevicePlatformLink.active_to.is_(None), DevicePlatformLink.active_to >= today),
-    ))
-    if body.mode == "automatic" and not linked:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="rental_link_required")
-    action_hash = auth_service.action_password_hash(db)
-    if action_hash is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="control_password_not_set")
-    if not verify_password(action_hash, body.password):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="wrong_password")
-    before = device.mining_mode
-    device.mining_mode = body.mode
-    audit.record(db, ctx, "update", "device_mining_mode", device.id,
-                 {"mining_mode": before}, {"mining_mode": body.mode})
-    db.commit()
-    return {"mining_mode": body.mode}
-
-
-class AgentTokenIn(BaseModel):
-    password: str = Field(min_length=1, max_length=256)
-
-
-@router.post("/devices/{device_id}/agent-token")
-def new_agent_token(
-    device_id: int, body: AgentTokenIn, _: Admin, db: DbSession, ctx: AuditCtx
-) -> dict[str, str]:
-    """Shown once; only its hash is kept. Replaces any previous token, which cuts off the machine
-    using it, so it takes the action password and can't happen with a stray click."""
-    device = db.get(Device, device_id)
-    if device is None:
-        raise _not_found("device_not_found")
-    action_hash = auth_service.action_password_hash(db)
-    if action_hash is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="control_password_not_set")
-    if not verify_password(action_hash, body.password):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="wrong_password")
-    token = secrets.token_urlsafe(32)
-    device.agent_token_hash = enrolment.hash_secret(token)
-    # Any install code still live would be a second way in: the machine has its token now.
-    device.enroll_code_hash = None
-    audit.record(db, ctx, "update", "device_agent_token", device.id, None, {"rotated": True})
-    db.commit()
-    return {"token": token}
 
 
 NO_CONTROL_CHARS = r"^[^\x00-\x1f\x7f]*$"
@@ -1315,7 +1055,7 @@ def _install_commands(settings: Settings, code: str) -> dict[str, str]:
     without one the commands carry a placeholder the owner has to replace, rather than a guess.
     `linux` also covers HiveOS."""
     base = agent_files.panel_url(settings) or "https://<panel-host>"
-    unix = f"curl -fsSL {base}/agent/install.sh | sudo bash -s -- {code}"
+    unix = f"curl --proto '=https' --tlsv1.2 -fsSL {base}/agent/install.sh | sudo bash -s -- {code}"
     windows = (
         'powershell -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm '
         f'{base}/agent/install.ps1))) -Code {code}"'
@@ -1367,7 +1107,8 @@ def new_code_for_machine(
     """A new code for a graphics machine, enrolled or not. Its previous code stops working now;
     once the new one is used, the machine's previous agent token stops working too."""
     device = db.get(Device, device_id)
-    if device is None or device.archived_at is not None:
+    waiting = device is not None and device.enrolled_at is None  # hidden until it connects
+    if device is None or (device.archived_at is not None and not waiting):
         raise _not_found("device_not_found")
     try:
         code = enrolment.reissue_code(db, ctx, device)

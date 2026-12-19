@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily GPU platform database backup
+Description=Daily RigLedger database backup
 
 [Timer]
 OnCalendar=*-*-* 03:30:00

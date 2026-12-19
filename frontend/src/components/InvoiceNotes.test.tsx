@@ -22,10 +22,10 @@ const DATA = {
   partner: { id: 1, name: "أحمد", code: "P1" }, kind: "gpu", month: "2026-11", month_name: { ar: "نوفمبر 2026", en: "November 2026" },
   from: "2026-11-01", to: "2026-12-01", last: "2026-11-30", issued_on: "2026-12-03", number: null, days: 30,
   status: "open", whole_month: true, paid: null,
-  money: { rental_usd: "20.00", mining_usd: "4.00", revenue_usd: "24.00", fees_usd: "1.00", electricity_usd: "2.00", electricity_bhd: "0.752",
+  money: { rental_usd: "20.00", mining_usd: "4.00", revenue_usd: "24.00", fees_usd: "1.00", electricity_usd: "2.00", electricity_local: "0.752",
     expenses_usd: "0", net_usd: "21.00", total_usd: "21.00", adjustments: [] },
-  electricity: { kwh: "50", project_kwh: "50", cost_usd: "2.00", cost_bhd: "0.752", tariff_usd_per_kwh: "0.04", tariff_bhd_per_kwh: "0.015",
-    effective_usd_per_kwh: "0.04", effective_bhd_per_kwh: "0.015", bhd_usd: "2.659574468" },
+  electricity: { kwh: "50", project_kwh: "50", cost_usd: "2.00", cost_local: "0.752", tariff_usd_per_kwh: "0.04", tariff_local_per_kwh: "0.015",
+    effective_usd_per_kwh: "0.04", effective_local_per_kwh: "0.015", local_usd: "2.659574468" },
   work: { rental_days: "10", mining_days: "2", idle_days: "18", worked_days: "12", elapsed_days: "30", active_days: 12,
     rental_pct: "33.3", mining_pct: "6.7", idle_pct: "60.0" },
   recovery: { capital: "500", recovered: "21", remaining: "479", recovered_pct: "4.2", recent_net: "21", recent_days: 30, avg_daily: "0.7", days_left: null },
@@ -128,6 +128,11 @@ describe("the note and pictures on an invoice", () => {
     expect(card).toHaveTextContent("1 من 12 صور");
 
     await userEvent.click(within(card).getByRole("button", { name: "حذف الصورة 1" }));
+    // asked first: a deleted picture can't be brought back
+    const ask = await screen.findByRole("dialog", { name: "حذف الصورة 1؟" });
+    expect(ask).toHaveTextContent("تُحذف الصورة نهائيًا");
+    expect(calls.some((x) => x.method === "DELETE")).toBe(false);
+    await userEvent.click(within(ask).getByRole("button", { name: "حذف" }));
     await waitFor(() => expect(calls.some((x) => x.method === "DELETE" && x.url === "/api/invoice-notes/images/9")).toBe(true));
     await waitFor(() => expect(within(card).queryByRole("button", { name: "عرض الصورة 1" })).not.toBeInTheDocument());
 

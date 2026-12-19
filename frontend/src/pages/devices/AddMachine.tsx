@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client";
 import { intApi } from "../../api/integrations";
+import { opsApi } from "../../api/operations";
 import { isLocalIp, machinesApi, type AsicAdded, type MachineCode } from "../../api/machines";
 import { useAuth } from "../../auth/AuthProvider";
 import { errorMessage, isCancelled } from "../../lib/format";
@@ -109,7 +110,7 @@ function CommandBox({ issued }: { issued: MachineCode }) {
   const [os, setOs] = useState<Os>("linux");
   return (
     <div className="am-command">
-      <SegmentedControl size="xs" value={os} onChange={(v) => setOs(v as Os)} aria-label={t("add_machine.os")} className="am-os"
+      <SegmentedControl size="sm" value={os} onChange={(v) => setOs(v as Os)} aria-label={t("add_machine.os")} className="am-os"
         data={(["linux", "windows"] as const).map((v) => ({ value: v, label: t(`add_machine.os_${v}`) }))} />
       <Text size="sm" c="dimmed">{t(os === "windows" ? "add_machine.run_windows" : "add_machine.run_linux")}</Text>
       <CopyBox value={issued.commands[os]} label={t("add_machine.command")} copyLabel={t("add_machine.copy")} />
@@ -143,7 +144,7 @@ function GpuDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal opened onClose={close} centered size="lg" title={t("add_machine.gpu_title")} classNames={{ content: "am", title: "am-title" }}
+    <Modal opened onClose={close} closeOnClickOutside={false} closeOnEscape={false} centered size="lg" title={t("add_machine.gpu_title")} classNames={{ content: "am", title: "am-title" }}
       closeButtonProps={{ "aria-label": t("common.close") }}>
       <ol className="am-steps">
         <Step n={1} state={issued ? "done" : "current"} title={t("add_machine.step_code")}>
@@ -235,7 +236,7 @@ export function NewCodeButton({ deviceId, name }: { deviceId: number; name: stri
         {t("add_machine.new_code")}
       </Button>
       {issued && (
-        <Modal opened onClose={() => setIssued(null)} centered size="lg" title={t("add_machine.new_code_title", { name })}
+        <Modal opened onClose={() => setIssued(null)} closeOnClickOutside={false} closeOnEscape={false} centered size="lg" title={t("add_machine.new_code_title", { name })}
           classNames={{ content: "am", title: "am-title" }} closeButtonProps={{ "aria-label": t("common.close") }}>
           <Alert color="warn" variant="light" className="am-warn">{t("add_machine.new_code_note")}</Alert>
           <ol className="am-steps">
@@ -321,7 +322,7 @@ function AsicDialog({ onClose }: { onClose: () => void }) {
   const again = () => { setResult(null); setName(""); setIp(""); setTried(false); setProblem(null); };
 
   return (
-    <Modal opened onClose={close} centered size="md" title={t("add_machine.asic_title")} classNames={{ content: "am", title: "am-title" }}
+    <Modal opened onClose={close} closeOnClickOutside={false} closeOnEscape={false} centered size="md" title={t("add_machine.asic_title")} classNames={{ content: "am", title: "am-title" }}
       closeButtonProps={{ "aria-label": t("common.close") }}>
       {result ? (
         <div className="am-form">
@@ -403,5 +404,39 @@ function EditIpDialog({ deviceId, name, current, onClose }: { deviceId: number; 
         </form>
       )}
     </Modal>
+  );
+}
+
+/** «أرشفة»: the machine leaves every page, list and chart (its past stays in the totals);
+ *  Records and tools → archived machines brings it back. Asks once before it acts. */
+export function ArchiveButton({ deviceId, name, onDone }: { deviceId: number; name: string; onDone?: () => void }) {
+  const { t } = useTranslation();
+  const refresh = useRefreshMachines();
+  const qc = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      await opsApi.archiveDevice(deviceId);
+      refresh();
+      await qc.invalidateQueries();
+      notifications.show({ message: t("machinesUi.archived_done", { name }) });
+      setAsking(false);
+      onDone?.();
+    } catch (err) {
+      if (!isCancelled(err)) notifications.show({ color: "bad", message: reason(t, err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return asking ? (
+    <Group gap="xs">
+      <Text size="sm">{t("machinesUi.archive_ask", { name })}</Text>
+      <Button size="compact-sm" color="bad" loading={busy} onClick={() => void go()}>{t("machinesUi.archive_yes")}</Button>
+      <Button size="compact-sm" variant="default" onClick={() => setAsking(false)}>{t("common.cancel")}</Button>
+    </Group>
+  ) : (
+    <Button size="compact-sm" variant="default" onClick={() => setAsking(true)}>{t("machinesUi.archive")}</Button>
   );
 }

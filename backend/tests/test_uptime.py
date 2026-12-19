@@ -172,6 +172,12 @@ class TestPlatform:
         assert u["stops"] == 1 and u["run_started_at"] == T0 + 75 * MIN
 
 
+def side(api, kind):
+    """One side's machines from their first reading on (what the partners page's uptime read)."""
+    with api.session() as s:
+        return uptime.side_uptime(s, kind, None, datetime.now(UTC) + MIN, datetime.now(UTC))
+
+
 class TestApi:
     def test_one_tile_per_machine_a_side_holds(self, api):
         csrf = logged_in(api, "viewer1", Role.VIEWER)
@@ -185,12 +191,11 @@ class TestApi:
             s.add(Asset(kind=AssetKind.DEVICE, name="Rig-Tile", device_id=device.id,
                         ownership_method=OwnershipMethod.CONTRIBUTION, project_id=project.id))
             s.commit()
-        body = api.client.get("/api/partners/uptime?kind=gpu&preset=all").json()
+        body = side(api, "gpu")
         [machine] = body["machines"]
         assert machine["name"] == "Rig-Tile" and machine["projects"] == ["One 3090"]
         assert machine["online"] is True and machine["running_seconds"] >= 4 * 60
-        assert api.client.get("/api/partners/uptime?kind=asic&preset=all").json()["machines"] == []
-        assert api.client.get("/api/partners/uptime?kind=gpu").status_code == 422
+        assert side(api, "asic")["machines"] == []
 
 
 def test_a_card_moved_out_is_not_listed_under_its_old_project(api):
@@ -214,6 +219,6 @@ def test_a_card_moved_out_is_not_listed_under_its_old_project(api):
             Asset(kind=AssetKind.DEVICE, name="Rig-Old", device_id=device.id,
                   ownership_method=OwnershipMethod.CONTRIBUTION, project_id=mine.id)])
         s.commit()
-    body = api.client.get("/api/partners/uptime?kind=gpu&preset=all").json()
+    body = side(api, "gpu")
     [machine] = [m for m in body["machines"] if m["name"] == "Rig-Old"]
     assert machine["projects"] == ["Rig-Old"]

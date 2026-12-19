@@ -1,6 +1,5 @@
 // Mirrors backend/app/services/home.py (GET /api/dashboard/home). Decimal values travel as strings.
 import { api } from "./client";
-import type { EstimateSource } from "./project";
 import type { Section } from "../section";
 
 /** Added-up machine rows of one day (or the month to date), as the reports page reads them. */
@@ -42,8 +41,6 @@ export interface HomeView {
   machine_per_day?: Record<string, string>;
   /** Machines whose machine_per_day is estimated from their entered hashrate (labelled «تقديري»). */
   machine_per_day_estimate?: string[];
-  /** Where each estimated machine's hashrate came from, by device id. */
-  machine_per_day_estimate_source?: Record<string, EstimateSource | null>;
   /** expected_day includes such an estimate. */
   expected_day_estimate?: boolean;
   sources: { rental_usd: string; mining_usd: string; estimated_usd?: string; items: SourceItem[] };

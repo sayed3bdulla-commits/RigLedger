@@ -80,6 +80,12 @@ def quantize(amount: Decimal, quantum: Decimal = USD_QUANTUM,
     return to_decimal(amount).quantize(quantum, rounding=policy.decimal_mode)
 
 
+def cents(amount: Decimal | int | float | str) -> Decimal:
+    """A USD amount to the cent, half-up (2.345 -> 2.35, -2.345 -> -2.35): the one rounding every
+    page, invoice, PDF and export shows, so an amount never gets two different cents."""
+    return quantize(amount, USD_QUANTUM, RoundingPolicy.HALF_UP)
+
+
 def divide(numerator: Decimal, denominator: Decimal) -> Decimal:
     """High-precision division for ratios; raises on division by zero."""
     if to_decimal(denominator) == 0:

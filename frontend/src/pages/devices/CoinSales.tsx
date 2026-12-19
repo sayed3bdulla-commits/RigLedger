@@ -8,8 +8,9 @@ import { useAuth } from "../../auth/AuthProvider";
 import { Panel } from "../../components/ui/Panel";
 import { StatusPill } from "../../components/ui/StatusPill";
 import type { Language } from "../../i18n";
-import { errorMessage, formatDateTime, formatDay, formatMoney, locale, trimDecimal } from "../../lib/format";
+import { errorMessage, formatDateTime, formatDay, formatMoney, locale, normalizeAmount, trimDecimal } from "../../lib/format";
 import { addDecimals } from "../../lib/figures";
+import { currencyCode, localIsUsd } from "../../lib/panel";
 
 /** A coin amount for reading: tiny ones keep their digits instead of showing as 0. Display only. */
 export function coinText(value: string, lang: Language, digits = 4): string {
@@ -44,9 +45,11 @@ const UNITS = /^\d{1,20}(\.\d{1,18})?$/;
 
 function CurrencyPick({ value, onChange }: { value: SaleCurrency; onChange: (v: SaleCurrency) => void }) {
   const { t } = useTranslation();
+  // With the dollar as the local currency there is nothing to choose.
+  if (localIsUsd()) return null;
   return (
-    <SegmentedControl size="xs" value={value} onChange={(v) => onChange(v as SaleCurrency)} aria-label={t("sale.currency")}
-      data={[{ value: "USD", label: t("sale.usd") }, { value: "BHD", label: t("sale.bhd") }]} />
+    <SegmentedControl size="sm" value={value} onChange={(v) => onChange(v as SaleCurrency)} aria-label={t("sale.currency")}
+      data={[{ value: "USD", label: t("sale.usd") }, { value: "LOCAL", label: t("sale.local") }]} />
   );
 }
 
@@ -57,10 +60,10 @@ function FixAmount({ sale, onDone }: { sale: HoldingSale; onDone: () => void }) 
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState<SaleCurrency>("USD");
   const save = useMutation({
-    mutationFn: () => projectApi.setSaleAmount(sale.id, amount.trim(), currency),
+    mutationFn: () => projectApi.setSaleAmount(sale.id, normalizeAmount(amount), currency),
     onSuccess: () => { onDone(); void qc.invalidateQueries(); },
   });
-  const valid = AMOUNT.test(amount.trim()) && Number(amount) > 0;
+  const valid = AMOUNT.test(normalizeAmount(amount)) && Number(normalizeAmount(amount)) > 0;
   const submit = (e: FormEvent) => { e.preventDefault(); if (valid) save.mutate(); };
   return (
     <form onSubmit={submit} className="holdings-form">
@@ -85,11 +88,13 @@ function SellCoins({ held, onDone }: { held: Record<string, string>; onDone: () 
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState<SaleCurrency>("USD");
   const save = useMutation({
-    mutationFn: () => projectApi.recordCoinSale({ kind: "asic", coin, units: units.trim(), amount: amount.trim(), currency }),
+    mutationFn: () => projectApi.recordCoinSale({ kind: "asic", coin, units: normalizeAmount(units), amount: normalizeAmount(amount), currency }),
     onSuccess: () => { onDone(); void qc.invalidateQueries(); },
   });
-  const valid = !!coin && UNITS.test(units.trim()) && Number(units) > 0 && Number(units) <= Number(held[coin] ?? 0) + 1e-8
-    && AMOUNT.test(amount.trim()) && Number(amount) > 0;
+  // Typed on a phone: Arabic digits, «٫» or a lone comma read as the plain number.
+  const u = normalizeAmount(units), a = normalizeAmount(amount);
+  const valid = !!coin && UNITS.test(u) && Number(u) > 0 && Number(u) <= Number(held[coin] ?? 0) + 1e-8
+    && AMOUNT.test(a) && Number(a) > 0;
   const submit = (e: FormEvent) => { e.preventDefault(); if (valid) save.mutate(); };
   return (
     <form onSubmit={submit} className="holdings-form" aria-label={t("holdings.sell")}>
@@ -116,8 +121,8 @@ function Undo({ id, onDone }: { id: number; onDone: () => void }) {
   return (
     <div className="holdings-sold-row">
       <span>{t("sale.undo_sure")}</span>
-      <Button size="compact-xs" color="bad" loading={undo.isPending} onClick={() => undo.mutate()}>{t("sale.undo")}</Button>
-      <Button size="compact-xs" variant="default" onClick={onDone}>{t("common.cancel")}</Button>
+      <Button size="compact-sm" color="bad" loading={undo.isPending} onClick={() => undo.mutate()}>{t("sale.undo")}</Button>
+      <Button size="compact-sm" variant="default" onClick={onDone}>{t("common.cancel")}</Button>
       {undo.error && <Alert color="bad" variant="light" role="alert" w="100%">{errorMessage(t, undo.error)}</Alert>}
     </div>
   );
@@ -157,15 +162,15 @@ function CoinSales({ wallets }: { wallets: Wallets }) {
                   <span className="gp-hint">{s.left_at ? formatDateTime(s.left_at, lang) : formatDay(s.sold_on, lang)}</span>
                   <span className="gp-num" dir="ltr">{coinList(s.coins, lang)}</span>
                   <span>{t("holdings.sold_for")} <b className="gp-num">{formatMoney(s.proceeds_usd, lang)}</b></span>
-                  {s.currency !== "USD" && <span className="gp-num gp-hint" dir="ltr">{trimDecimal(s.amount)} {s.currency}</span>}
+                  {s.currency !== "USD" && !localIsUsd() && <span className="gp-num gp-hint" dir="ltr">{trimDecimal(s.amount)} {currencyCode(s.currency)}</span>}
                   <span className="gp-hint">{t("holdings.booked")} <span className="gp-num">{formatMoney(s.book_usd, lang)}</span></span>
                   <Difference value={s.difference_usd} lang={lang} />
                   {s.auto && <Badge size="sm" variant="light" color="gray">{t("holdings.sold_auto")}</Badge>}
                   {manage && !now && (
-                    <Button size="compact-xs" variant="subtle" onClick={() => setActing({ id: s.id, what: "fix" })}>{t("holdings.fix")}</Button>
+                    <Button size="compact-sm" variant="subtle" onClick={() => setActing({ id: s.id, what: "fix" })}>{t("holdings.fix")}</Button>
                   )}
                   {manage && !now && s.id === undoable && (
-                    <Button size="compact-xs" variant="subtle" color="bad" onClick={() => setActing({ id: s.id, what: "undo" })}>{t("sale.undo")}</Button>
+                    <Button size="compact-sm" variant="subtle" color="bad" onClick={() => setActing({ id: s.id, what: "undo" })}>{t("sale.undo")}</Button>
                   )}
                 </div>
                 {now === "fix" && <FixAmount sale={s} onDone={done} />}

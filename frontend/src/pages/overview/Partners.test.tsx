@@ -37,7 +37,7 @@ describe("overview: the partners table", () => {
 
   it("switches the period and asks for it, keeping all-time payments in «دُفع»", async () => {
     const calls = mockApi(pageRoutes("viewer", {
-      "GET /api/partners/statement?kind=gpu&preset=all": ok(statement({ month: undefined, totals: { ...statement().totals, revenue: "5100", paid: "200" } })),
+      "GET /api/partners/statement?kind=gpu&preset=all": ok(statement({ month: undefined, partners: statement().partners.map((p) => ({ ...p, paid: p.all_paid ?? p.paid })), totals: { ...statement().totals, revenue: "5100", paid: "200" } })),
       "GET /api/partners/statement?kind=gpu&preset=previous_month": ok(statement({ month: { month: "2026-11", running: false, earlier_open_usd: "0" } })),
     }));
     await renderApp("/");
@@ -129,7 +129,7 @@ describe("overview: the partners table", () => {
     await userEvent.click(within(row(t, "سارة")).getByRole("button", { name: "دفع مستحق سارة عن شهر نوفمبر 2026" }));
     const dialog = await screen.findByRole("dialog", { name: "دفع مستحق سارة عن شهر نوفمبر 2026" });
     expect(within(dialog).getByLabelText(/المبلغ \(USD\)/)).toHaveValue("21.00");
-    await userEvent.click(within(dialog).getByRole("button", { name: "حفظ" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "تسجيل الدفعة" }));
     await userEvent.type(await screen.findByLabelText("كلمة السر"), "act-pass");
     await userEvent.click(screen.getByRole("button", { name: "تنفيذ" }));
     const isPost = (c: { method: string; url: string }) => c.method === "POST" && c.url === "/api/dues/pay";
@@ -146,7 +146,7 @@ describe("overview: the partners table", () => {
     const t = await table();
     await userEvent.click(within(row(t, "سارة")).getByRole("button", { name: "دفع مستحق سارة عن شهر نوفمبر 2026" }));
     const dialog = await screen.findByRole("dialog", { name: "دفع مستحق سارة عن شهر نوفمبر 2026" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "حفظ" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "تسجيل الدفعة" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("هذا الشهر مدفوع من قبل");
   });
 
@@ -156,7 +156,7 @@ describe("overview: the partners table", () => {
     const t = await table();
     await userEvent.click(within(t).getByRole("button", { name: "دفع كهرباء RTX 3090" }));
     const dialog = await screen.findByRole("dialog", { name: "دفع كهرباء RTX 3090" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "حفظ" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "تسجيل الدفعة" }));
     const isPost = (c: { method: string; url: string }) => c.method === "POST" && c.url === "/api/electricity-payments";
     await waitFor(() => expect(calls.some(isPost)).toBe(true));
     expect(JSON.parse(calls.find(isPost)!.body!)).toEqual({ project_id: 7, paid_on: expect.any(String) });

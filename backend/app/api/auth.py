@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
-from app.api.deps import AppSettings, AuditCtx, CurrentPrincipal, client_ip
-from app.core.security import ROLE_PERMISSIONS, verify_password
+from app.api.deps import AppSettings, AuditCtx, CurrentPrincipal, check_own_password, client_ip
+from app.core.security import ROLE_PERMISSIONS
 from app.db.session import DbSession
 from app.schemas.auth import ChangePasswordIn, LoginIn, MeOut, UserOut
 from app.services import audit
@@ -76,8 +76,7 @@ def logout(principal: CurrentPrincipal, db: DbSession, settings: AppSettings,
 @router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
 def change_password(body: ChangePasswordIn, principal: CurrentPrincipal, db: DbSession,
                     settings: AppSettings, ctx: AuditCtx) -> None:
-    if not verify_password(principal.user.password_hash, body.current_password):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="wrong_current_password")
+    check_own_password(db, settings, ctx, principal.user, body.current_password)
     try:
         auth_service.set_password(db, settings, ctx, principal.user, body.new_password,
                                   keep_session_hash=principal.session.token_hash)

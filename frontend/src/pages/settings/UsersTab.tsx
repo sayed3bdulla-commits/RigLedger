@@ -11,33 +11,39 @@ import { FormModal, useSave } from "../../components/FormModal";
 import { Panel } from "../../components/ui/Panel";
 import type { Language } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
+import { MIN_PASSWORD } from "../../lib/panel";
+import { ConfirmModal } from "../../components/ConfirmModal";
 import { ErrorAlert } from "../../components/ui/ErrorAlert";
 
-const MIN_PASSWORD = 12;
 const USERS_KEY = ["users"] as const;
 
-/** «المستخدمون» (admins): the accounts, a partner's own account, any other account, a new password
+/** «المستخدمون» (admins see the list; only the owner changes it, as the server enforces): the accounts, a partner's own account, any other account, a new password
  *  for someone, and stopping or starting an account (never the one signed in, never the owner's by
  *  someone else). What the users page and the old settings page each held, in one table. */
 export function UsersTab() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language as Language;
   const { me } = useAuth();
+  const owner = !!me?.user.is_owner;
   const qc = useQueryClient();
   const [adding, setAdding] = useState<"partner" | "user" | null>(null);
   const [resetting, setResetting] = useState<User | null>(null);
+  // Stopping an account signs the person out at once: said before it is done.
+  const [stopping, setStopping] = useState<User | null>(null);
   const { data, isPending, error } = useQuery({ queryKey: USERS_KEY, queryFn: () => api<User[]>("/api/users") });
   const toggle = useMutation({
     mutationFn: (u: User) => api<User>(`/api/users/${u.id}`, { method: "PATCH", body: { is_active: !u.is_active } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: USERS_KEY }),
+    onSuccess: () => { setStopping(null); void qc.invalidateQueries({ queryKey: USERS_KEY }); },
+    onError: () => setStopping(null),
   });
 
   return (
     <div className="settings-body">
-      <Panel title={t("users.title")} actions={<div className="settings-users-actions">
+      <Panel title={t("users.title")} actions={owner ? <div className="settings-users-actions">
         <Button size="xs" onClick={() => setAdding("partner")}>{t("users.add_partner")}</Button>
         <Button size="xs" variant="default" onClick={() => setAdding("user")}>{t("settings.add_user")}</Button>
-      </div>}>
+      </div> : undefined}>
+        {!owner && <Text size="sm" c="dimmed" mb="sm">{t("users.owner_only")}</Text>}
         {isPending && <Loader size="sm" />}
         <ErrorAlert error={error ?? toggle.error} />
         {data && (
@@ -68,10 +74,13 @@ export function UsersTab() {
                       <Text size="sm">{u.last_login_at ? formatDateTime(u.last_login_at, lang) : t("users.never")}</Text>
                     </Table.Td>
                     <Table.Td>
-                      {u.id !== me?.user.id && (!u.is_owner || me?.user.is_owner) && (
+                      {owner && u.id !== me?.user.id && (
                         <Group gap="xs" justify="flex-end" wrap="nowrap">
-                          <Button size="compact-xs" variant="subtle" onClick={() => setResetting(u)}>{t("users.change_password")}</Button>
-                          <Button size="compact-xs" variant="subtle" color={u.is_active ? "bad" : undefined} loading={toggle.isPending && toggle.variables?.id === u.id} onClick={() => toggle.mutate(u)}>
+                          <Button size="compact-sm" variant="subtle" aria-label={t("users.change_password_of", { name: u.display_name })}
+                            onClick={() => setResetting(u)}>{t("account.change_password")}</Button>
+                          <Button size="compact-sm" variant="subtle" color={u.is_active ? "bad" : undefined}
+                            aria-label={t(u.is_active ? "users.deactivate_of" : "users.activate_of", { name: u.display_name })}
+                            loading={toggle.isPending && toggle.variables?.id === u.id} onClick={() => (u.is_active ? setStopping(u) : toggle.mutate(u))}>
                             {u.is_active ? t("users.deactivate") : t("users.activate")}
                           </Button>
                         </Group>
@@ -87,6 +96,10 @@ export function UsersTab() {
       <AddPartnerAccount opened={adding === "partner"} onClose={() => setAdding(null)} users={data ?? []} />
       <UserForm opened={adding === "user"} onClose={() => setAdding(null)} />
       <ResetPassword user={resetting} onClose={() => setResetting(null)} />
+      <ConfirmModal opened={stopping !== null} onClose={() => setStopping(null)} busy={toggle.isPending}
+        title={t("users.deactivate_title", { name: stopping?.display_name ?? "" })}
+        body={t("users.deactivate_body", { name: stopping?.display_name ?? "" })}
+        confirmLabel={t("users.deactivate")} onConfirm={() => { if (stopping) toggle.mutate(stopping); }} />
     </div>
   );
 }
@@ -147,7 +160,7 @@ function UserForm({ opened, onClose }: { opened: boolean; onClose: () => void })
       <TextInput label={t("users.name")} value={f.display_name} onChange={(e) => setF({ ...f, display_name: e.currentTarget.value })} maxLength={128} />
       <Select label={t("users.role")} value={f.role} allowDeselect={false} onChange={(v) => setF({ ...f, role: (v as Role) ?? "viewer" })}
         data={(["viewer", "editor", "partner_manager", "admin"] as const).map((r) => ({ value: r, label: t(`roles.${r}`) }))} />
-      <PasswordInput label={t("settings.new_password")} description={t("settings.password_rules")} value={f.password}
+      <PasswordInput label={t("users.new_password")} description={t("users.password_hint", { count: MIN_PASSWORD })} value={f.password}
         onChange={(e) => setF({ ...f, password: e.currentTarget.value })} dir="ltr" autoComplete="new-password" />
     </FormModal>
   );

@@ -4,14 +4,16 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { errorMessage, localNow } from "../lib/format";
+import { errorMessage, todayInPanel } from "../lib/format";
 
 /** Modal with a form, server error area and Save/Cancel buttons. */
-export function FormModal({ title, opened, onClose, onSubmit, error, busy, children, size, submitLabel }: {
+export function FormModal({ title, opened, onClose, onSubmit, error, busy, children, size, submitLabel, cancelLabel }: {
   title: string; opened: boolean; onClose: () => void; onSubmit: () => void;
   error: string | null; busy: boolean; children: ReactNode; size?: string;
   /** What the button does when it isn't saving. */
   submitLabel?: string;
+  /** What leaving does, when "Cancel" would be unclear (e.g. a dialog that itself cancels something). */
+  cancelLabel?: string;
 }) {
   const { t } = useTranslation();
   const submit = (e: FormEvent) => {
@@ -25,7 +27,7 @@ export function FormModal({ title, opened, onClose, onSubmit, error, busy, child
           {error && <Alert color="bad" variant="light" role="alert">{error}</Alert>}
           {children}
           <Group justify="flex-end" mt="xs">
-            <Button variant="default" onClick={onClose}>{t("common.cancel")}</Button>
+            <Button variant="default" onClick={onClose}>{cancelLabel ?? t("common.cancel")}</Button>
             <Button type="submit" loading={busy}>{submitLabel ?? t("common.save")}</Button>
           </Group>
         </Stack>
@@ -52,7 +54,9 @@ export function useSave<T>(fn: () => Promise<T>, invalidate: string, onDone: (re
   return { save: () => m.mutate(), busy: m.isPending, error, setError };
 }
 
-export const today = () => localNow().slice(0, 10);
-/** Non-negative decimal with up to 8 fraction digits (sent to the API as a string). */
+/** Today in the panel's time zone (not the viewer's clock): date fields start on it and stop at it. */
+export const today = () => todayInPanel();
+/** Non-negative decimal with up to 8 fraction digits (sent to the API as a string). Check the typed text
+ *  after `normalizeAmount` (lib/format), which turns Arabic digits and a decimal comma into this form. */
 export const DECIMAL_RE = /^\d{1,12}(\.\d{1,8})?$/;
 export const optional = (v: string) => (v.trim() === "" ? undefined : v.trim());

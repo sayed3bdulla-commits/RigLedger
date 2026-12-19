@@ -4,14 +4,14 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { EarningsData, EarningsMachine } from "../../api/earnings";
-import type { HomeView } from "../../api/home";
 import type { DeviceNow } from "../../api/integrations";
 import { EstimateTag } from "../../components/EstimateTag";
 import { Panel } from "../../components/ui/Panel";
 import { SourceTag, StatusDot } from "../../components/ui/StatusDot";
 import type { Language } from "../../i18n";
+import { formatNumber } from "../../lib/figures";
 import { formatMoney, isLoss, kwhUnit, locale, ltr } from "../../lib/format";
-import { formatNumber, formatRate, n, percent, rateIsEstimate } from "./shared";
+import { formatRate, n, percent, rateIsEstimate } from "./shared";
 
 type SortBy = "name" | "net";
 type Sort = { by: SortBy; dir: "asc" | "desc" } | null;
@@ -29,10 +29,8 @@ export function sortMachines(rows: EarningsMachine[], sort: Sort, lang: Language
  *  income over 24 hours, 7 and 30 days, the 30 days' electricity, net and uptime. A row opens its
  *  machine's window. A machine with no figures yet (just added) follows at the end, so its window
  *  stays in reach. Scrolls sideways on a phone. */
-export function MachinesPanel({ data, home, failed, devices, colorOf, onOpen }: {
+export function MachinesPanel({ data, failed, devices, colorOf, onOpen }: {
   data: EarningsData | undefined;
-  /** Says which machines' rate now is an estimate, and where it came from. */
-  home: HomeView | undefined;
   /** The earnings could not be read: the machines still list, from their readings. */
   failed: boolean;
   /** This side's machines as they report now. */
@@ -50,12 +48,10 @@ export function MachinesPanel({ data, home, failed, devices, colorOf, onOpen }: 
 
   const rateOf = (m: EarningsMachine) => {
     if (m.per_hour === null) return "—";
-    const id = String(m.device_id);
-    const hashrate = !!home?.machine_per_day_estimate?.includes(id);
     return (
       <>
         <span className="gp-num">{formatRate(m.per_hour, lang)}</span>
-        {(hashrate || rateIsEstimate(m)) && <EstimateTag source={hashrate ? home?.machine_per_day_estimate_source?.[id] : null} />}
+        {rateIsEstimate(m) && <EstimateTag />}
       </>
     );
   };

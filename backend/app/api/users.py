@@ -1,4 +1,6 @@
-"""User administration (admin only)."""
+"""User administration. Any admin sees the list; only the owner changes it (the action password is
+lent to partners, who are admins: holding it must not let one partner reset another's password and
+sign in as them, make accounts of their own, or switch other accounts off)."""
 
 from __future__ import annotations
 
@@ -7,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
-from app.api.deps import AppSettings, AuditCtx, Principal, require
+from app.api.deps import AppSettings, AuditCtx, Principal, require, require_owner
 from app.core.security import Permission
 from app.db.session import DbSession
 from app.models import Partner, User
@@ -16,6 +18,7 @@ from app.services import auth as auth_service
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 Admin = Annotated[Principal, Depends(require(Permission.ADMIN))]
+Owner = Annotated[Principal, Depends(require_owner)]
 
 
 def _get_user(db, user_id: int) -> User:  # noqa: ANN001
@@ -23,12 +26,6 @@ def _get_user(db, user_id: int) -> User:  # noqa: ANN001
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="user_not_found")
     return user
-
-
-def _guard_owner(target: User, principal: Principal) -> None:
-    """The action password gets lent out: holding it for a moment can't take over the panel."""
-    if target.is_owner and not principal.user.is_owner:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="owner_only")
 
 
 def _check_partner(db, partner_id: int | None) -> None:  # noqa: ANN001
@@ -42,7 +39,7 @@ def list_users(_: Admin, db: DbSession) -> list[User]:
 
 
 @router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
-def create_user(body: UserCreateIn, _: Admin, db: DbSession, settings: AppSettings,
+def create_user(body: UserCreateIn, _: Owner, db: DbSession, settings: AppSettings,
                 ctx: AuditCtx) -> User:
     _check_partner(db, body.partner_id)
     try:
@@ -59,10 +56,9 @@ def create_user(body: UserCreateIn, _: Admin, db: DbSession, settings: AppSettin
 
 
 @router.patch("/{user_id}", response_model=UserOut)
-def update_user(user_id: int, body: UserUpdateIn, principal: Admin, db: DbSession,
+def update_user(user_id: int, body: UserUpdateIn, _: Owner, db: DbSession,
                 ctx: AuditCtx) -> User:
     user = _get_user(db, user_id)
-    _guard_owner(user, principal)
     fields = body.model_dump(exclude_unset=True)
     if "partner_id" in fields:
         _check_partner(db, fields["partner_id"])
@@ -75,10 +71,9 @@ def update_user(user_id: int, body: UserUpdateIn, principal: Admin, db: DbSessio
 
 
 @router.post("/{user_id}/password", status_code=status.HTTP_204_NO_CONTENT)
-def reset_password(user_id: int, body: PasswordResetIn, principal: Admin, db: DbSession,
+def reset_password(user_id: int, body: PasswordResetIn, _: Owner, db: DbSession,
                    settings: AppSettings, ctx: AuditCtx) -> None:
     user = _get_user(db, user_id)
-    _guard_owner(user, principal)
     try:
         auth_service.set_password(db, settings, ctx, user, body.new_password)
     except ValueError as exc:
